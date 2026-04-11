@@ -1,10 +1,10 @@
-import React from 'react';
-import { format } from 'date-fns';
-import { es } from 'date-fns/locale'; // 👈 Para que los días salgan en español
+import React from "react";
+import { format } from "date-fns";
+import { es } from "date-fns/locale";
 
 export const Ventasdiarias = ({ ventasenlocal }) => {
   const fechaActual = new Date();
-  const metaDiaria = 100; // 💰 Meta diaria ajustable
+  const metaDiaria = 100;
 
   // Filtrar ventas del día actual
   const productosDelDia = ventasenlocal.filter((v) => {
@@ -21,94 +21,149 @@ export const Ventasdiarias = ({ ventasenlocal }) => {
     );
   });
 
-  const totalDia = productosDelDia.reduce((total, p) => total + (p.total || 0), 0);
+  const totalDia = productosDelDia.reduce(
+    (total, p) => total + (p.total || 0),
+    0,
+  );
   const porcentaje = Math.min((totalDia / metaDiaria) * 100, 100);
   const gastoMax = totalDia * 0.3;
   const ahorro = totalDia * 0.5;
   const compras = totalDia * 0.2;
 
-  // ✅ Formato de fecha con día incluido
-  const formatearFecha = (timestamp) => {
+  const formatearHora = (timestamp) => {
     const fecha = timestamp?.seconds
       ? new Date(timestamp.seconds * 1000)
       : new Date(timestamp);
-    return format(fecha, "EEEE, dd 'de' MMMM yyyy", { locale: es });
+    return format(fecha, "HH:mm", { locale: es });
   };
 
-  const fechaFormateada = format(fechaActual, "EEEE, dd 'de' MMMM yyyy", { locale: es });
+  const fechaFormateada = format(fechaActual, "EEEE, dd 'de' MMMM yyyy", {
+    locale: es,
+  });
 
   return (
     <div className="ventas-diarias-container">
-      <h2 className="ventas-diarias-titulo">
-        Ventas del día {fechaFormateada}
-      </h2>
-
-     
-      {/* 🔥 Barra de progreso */}
-      <div className="barra-progreso">
-        <div
-          className="barra-progreso-fill"
-          style={{
-            width: `${porcentaje}%`,
-            background:
-              porcentaje < 50
-                ? '#ef4444' // rojo
-                : porcentaje < 90
-                ? '#f59e0b' // amarillo
-                : '#22c55e', // verde
-          }}
-        ></div>
-      </div>
-
-      <p className="barra-progreso-texto">
-        {porcentaje.toFixed(1)}% de la meta diaria (${metaDiaria})
-      </p>
- <h3 className="ventas-diarias-subtitulo">Total del día: ${totalDia.toFixed(2)}</h3>
-
-      {/* 💡 Resumen de distribución */}
-      <div className="ventas-diarias-resumen">
-        <div className="resumen-card">
-          <h3>Puedes gastar (30%)</h3>
-          <p>${gastoMax.toFixed(2)}</p>
-        </div>
-        <div className="resumen-card">
-          <h3>Debes ahorrar (50%)</h3>
-          <p>${ahorro.toFixed(2)}</p>
-        </div>
-        <div className="resumen-card">
-          <h3>Tienes para compras (20%)</h3>
-          <p>${compras.toFixed(2)}</p>
+      {/* ENCABEZADO */}
+      <div className="vd-header">
+        <span className="vd-fecha-icon">📅</span>
+        <div className="vd-fecha-info">
+          <h2 className="vd-titulo">Ventas del Día</h2>
+          <p className="vd-fecha">{fechaFormateada}</p>
         </div>
       </div>
-   <h2 className="ventas-diarias-titulo">
-        Detalles del día 
-      </h2>
-      {/* 📋 Lista de ventas */}
-      {productosDelDia.length > 0 ? (
-        <ul className="ventas-diarias-lista">
-          {productosDelDia.map((p, i) => (
-            <li key={i} className="ventas-diarias-item">
-             
-              <p  className='idpedi' ><strong>ID:</strong> {p.id || 'Sin nombre'}</p>
-              <p className='idpedi2' ><strong>Fecha:</strong> {formatearFecha(p.createdAt)}</p>
-          
-              <div className="ventas-diarias-producto">
-                {p.pedido?.map((prod, index) => (
-                  <div key={index}>
-                    <p>Producto: {prod.nombre || 'Sin nombre'} -  ${prod.precioVenta}  </p>
-                
-                  </div>
-                ))}
-            
 
+      {/* TOTAL DESTACADO */}
+      <div className="vd-total-card">
+        <span className="vd-total-icon">💰</span>
+        <div className="vd-total-info">
+          <p className="vd-total-label">Total vendido hoy</p>
+          <h3 className="vd-total-amount">${totalDia.toFixed(2)}</h3>
+        </div>
+        <span className="vd-ventas-count">{productosDelDia.length} ventas</span>
+      </div>
+
+      {/* BARRA DE PROGRESO */}
+      <div className="vd-progreso-section">
+        <div className="vd-progreso-header">
+          <span>🎯 Meta diaria</span>
+          <span className="vd-progreso-meta">${metaDiaria}</span>
+        </div>
+        <div className="vd-progreso-barra">
+          <div
+            className="vd-progreso-fill"
+            style={{
+              width: `${porcentaje}%`,
+              background:
+                porcentaje < 50
+                  ? "linear-gradient(90deg, #ef4444, #f87171)"
+                  : porcentaje < 90
+                    ? "linear-gradient(90deg, #f59e0b, #fbbf24)"
+                    : "linear-gradient(90deg, #22c55e, #4ade80)",
+            }}
+          ></div>
+        </div>
+        <p className="vd-progreso-texto">
+          {porcentaje >= 100
+            ? "¡Meta cumplida! 🎉"
+            : `${porcentaje.toFixed(1)}% completado`}
+        </p>
+      </div>
+
+      {/* DISTRIBUCIÓN DEL DINERO */}
+      <div className="vd-distribucion">
+        <h4 className="vd-distribucion-titulo">📊 Distribución sugerida</h4>
+        <div className="vd-distribucion-cards">
+          <div className="vd-dist-card vd-dist-gasto">
+            <span className="vd-dist-icono">🛒</span>
+            <div className="vd-dist-info">
+              <p className="vd-dist-label">Gastos (30%)</p>
+              <p className="vd-dist-valor">${gastoMax.toFixed(2)}</p>
+            </div>
+          </div>
+          <div className="vd-dist-card vd-dist-ahorro">
+            <span className="vd-dist-icono">🏦</span>
+            <div className="vd-dist-info">
+              <p className="vd-dist-label">Ahorro (50%)</p>
+              <p className="vd-dist-valor">${ahorro.toFixed(2)}</p>
+            </div>
+          </div>
+          <div className="vd-dist-card vd-dist-compras">
+            <span className="vd-dist-icono">📦</span>
+            <div className="vd-dist-info">
+              <p className="vd-dist-label">Compras (20%)</p>
+              <p className="vd-dist-valor">${compras.toFixed(2)}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* DETALLE DE VENTAS */}
+      <div className="vd-detalle-section">
+        <h4 className="vd-detalle-titulo">📋 Detalle de ventas</h4>
+
+        {productosDelDia.length > 0 ? (
+          <div className="vd-ventas-lista">
+            {productosDelDia.map((p, i) => (
+              <div key={i} className="vd-venta-card">
+                <div className="vd-venta-header">
+                  <span className="vd-venta-numero">#{i + 1}</span>
+                  <span className="vd-venta-hora">
+                    🕐 {formatearHora(p.createdAt)}
+                  </span>
+                </div>
+
+                <div className="vd-venta-productos">
+                  {p.pedido?.map((prod, index) => (
+                    <div key={index} className="vd-producto-item">
+                      <span className="vd-producto-nombre">
+                        • {prod.nombre || "Sin nombre"}
+                      </span>
+                      <span className="vd-producto-precio">
+                        ${prod.precioVenta}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="vd-venta-footer">
+                  <span className="vd-venta-id">
+                    ID: {p.id?.slice(0, 8) || "N/A"}
+                  </span>
+                  <span className="vd-venta-total">${p.total || 0}</span>
+                </div>
               </div>
-                <p  className='idpedi3'   ><strong>Total de la mesa:</strong> ${p.total || 0}</p>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="sin-ventas">No hay ventas registradas hoy.</p>
-      )}
+            ))}
+          </div>
+        ) : (
+          <div className="vd-sin-ventas">
+            <span className="vd-sin-ventas-icon">📭</span>
+            <p>No hay ventas registradas hoy</p>
+            <span className="vd-sin-ventas-hint">
+              Las ventas aparecerán aquí automáticamente
+            </span>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

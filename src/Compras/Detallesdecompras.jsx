@@ -1,229 +1,208 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { doc, setDoc, updateDoc } from "firebase/firestore"; // 👈 Importamos Firestore
+import React, { useEffect, useState, useMemo } from "react";
+import {
+  collection,
+  doc,
+  getDocs,
+  updateDoc,
+  addDoc,
+} from "firebase/firestore";
 import { useAuth } from "../AuthContext";
 import { db } from "../Firebase";
-import Finansasdecompras from "./Finansasdecompras";
-import EstadisticasConGraficos from "./EstadisticasConGraficos";
 
 const Detallesdecompras = ({ usurio }) => {
-  const [productosBajos, setProductosBajos] = useState({});
-  const [ordenes, setOrdenes] = useState([]);
-  const [estadisticas, setEstadisticas] = useState({
-    activas: 0,
-    realizadas: 0,
-  });
   const [cargadatootraves, setcargadatootraves] = useState(false);
-  const [bodegausaurio, setBodegausaurio] = useState([]);
-const [productosYaProcesados, setProductosYaProcesados] = useState(new Set());
+  const [listasDeCompras, setListasDeCompras] = useState([]);
+  const [listaGastos, setListaGastos] = useState([]);
+  const [datosBodega, setDatosBodega] = useState({});
+  const [modalAbierto, setModalAbierto] = useState(false);
+  const [productoSeleccionado, setProductoSeleccionado] = useState(null);
+  const [productosComprados, setProductosComprados] = useState(new Set());
+  const [vistaActiva, setVistaActiva] = useState("compras"); // "compras" o "gastos"
+  const [datosCompra, setDatosCompra] = useState({
+    cantidadComprada: "",
+    costoTotal: "",
+    cantidadPorPaquete: "",
+  });
 
-  //ordesa activas y relasiasda  swich
+  const { user } = useAuth();
 
-  const [ordeneactivas, setOrdeneactivas] = useState(false);
-
-  const abriractivas = () => {
-    setOrdeneactivas(false);
-  };
-
-  const abrirrelisadas = () => {
-    setOrdeneactivas(true);
-  };
-
-  /*finde swchi*/
-
-  // fin de estaods de confrimacion
-
-  const { user } = useAuth(); // 👈 Ajusta según tu autenticación
-
-  // 1️⃣ Cargar datos de productos bajos  y órdenes de compra
+  // Cargar datos de bodega desde localStorage
   useEffect(() => {
-    // Cargar productos bajos
-    const guardadoProductos = localStorage.getItem("productosBajos");
-    if (guardadoProductos) {
-      setProductosBajos(JSON.parse(guardadoProductos));
+    const bodegaLocal = JSON.parse(localStorage.getItem("bodegausuario")) || [];
+    if (bodegaLocal[0]) {
+      setDatosBodega(bodegaLocal[0]);
     }
-
-    // Cargar órdenes de compra
-    const ordenesGuardadas = localStorage.getItem("comprasusuario");
-    if (ordenesGuardadas) {
-      const dataExistente = JSON.parse(ordenesGuardadas);
-      const ordenesObjeto =
-        dataExistente.find((obj) => obj.id === "Ordenesdecompra") || {};
-      const ordenesArray = Object.keys(ordenesObjeto)
-        .filter((key) => key !== "id")
-        .map((key) => ordenesObjeto[key]);
-      setOrdenes(ordenesArray);
-
-      // Calcular estadísticas
-      const activas = ordenesArray.filter((o) => o.estado === "activa").length;
-      const realizadas = ordenesArray.filter(
-        (o) => o.estado === "realizada"
-      ).length;
-      setEstadisticas({ activas, realizadas });
-    } else {
-      console.log("No hay órdenes de compra guardadas, inicializando...");
-    }
-
-    //cargar bodega full para actulisar  los datos
-    setBodegausaurio(() => {
-      return JSON.parse(localStorage.getItem("bodegausuario")) || [];
-    });
   }, [cargadatootraves]);
 
-  // 2️⃣ Nuevo useEffect para crear órdenes automáticas 👇
-useEffect(() => {
-  Object.values(productosBajos).forEach((prod) => {
-    const cantidadExistente = Number(prod.cantidadExistente);
-    const cantidadCritica = Number(prod.cantidadCritica);
+  // Cargar gastos desde localStorage
+  useEffect(() => {
+    const gastosLocal =
+      JSON.parse(localStorage.getItem("productosComprados")) || [];
+    setListaGastos(gastosLocal);
+  }, [cargadatootraves]);
 
-    const yaProcesado = productosYaProcesados.has(prod.Nombre);
-
-    if (
-      !isNaN(cantidadExistente) &&
-      !isNaN(cantidadCritica) &&
-      cantidadExistente <= cantidadCritica &&
-      !yaProcesado
-    ) {
-      const existeOrden = ordenes.some(
-        (orden) => orden.nombre === prod.Nombre && orden.estado === "activa"
-      );
-      if (!existeOrden) {
-        handleAgregarOrden(prod);
-          console.log("Disparado useEffect para crear orden automática");
-        setProductosYaProcesados((prev) => new Set(prev).add(prod.Nombre));
-      }
+  // Función para obtener el precio de bodega de un producto
+  const getPrecioBodega = (nombreProducto) => {
+    const producto = datosBodega[nombreProducto];
+    if (producto && producto.precioPorPaquete) {
+      return parseFloat(producto.precioPorPaquete) || 0;
     }
-  });
-}, [productosBajos, ordenes]);
-
-  // 🔹 Guardado en LocalStorage
-  const guardarEnLocalStorage = (productoId, datosProducto) => {
-    const dataExistente =
-      JSON.parse(localStorage.getItem("comprasusuario")) || [];
-    let Compra = dataExistente.find((obj) => obj.id === "Ordenesdecompra");
-    if (!Compra) {
-      Compra = { id: "Ordenesdecompra" };
-      dataExistente.push(Compra);
-    }
-    Compra[productoId] = datosProducto;
-    localStorage.setItem("comprasusuario", JSON.stringify(dataExistente));
+    return 0;
   };
 
-  // 4️⃣ Función para agregar una nueva orden de compra
-  const handleAgregarOrden = async (producto) => {
-    // Verificar si el producto ya tiene una orden activa
-    const existeOrden = ordenes.some(
-      (orden) => orden.nombre === producto.Nombre && orden.estado === "activa"
-    );
+  // Función para obtener cantidad por paquete de bodega
+  const getCantidadPorPaqueteBodega = (nombreProducto) => {
+    const producto = datosBodega[nombreProducto];
+    if (producto && producto.cantidadPorPaquete) {
+      return parseFloat(producto.cantidadPorPaquete) || 1;
+    }
+    return 1;
+  };
 
-    if (existeOrden) {
-      alert(`¡La orden para ${producto.Nombre} ya está creada!`);
+  // Función para obtener cantidad máxima de bodega (lo que necesitas)
+  const getCantidadMaximaBodega = (nombreProducto) => {
+    const producto = datosBodega[nombreProducto];
+    if (producto && producto.cantidadMaxima) {
+      return parseFloat(producto.cantidadMaxima) || 0;
+    }
+    return 0;
+  };
+
+  // Cargar listas de compras desde Firebase
+  useEffect(() => {
+    const cargarDatos = async () => {
+      const listasRef = collection(
+        db,
+        "usuarios",
+        "principamorasadmi@moritas.com",
+        "ListasDeCompras",
+      );
+
+      const snapshot = await getDocs(listasRef);
+      const listas = snapshot.docs.map((doc) => ({
+        id: doc.id,
+        ...doc.data(),
+      }));
+
+      setListasDeCompras(listas);
+    };
+
+    cargarDatos();
+  }, [cargadatootraves]);
+
+  // Calcular resumen de presupuesto
+  const resumenPresupuesto = useMemo(() => {
+    let totalProductos = 0;
+    let totalPresupuesto = 0;
+    let productosUrgentes = 0;
+    let productosBajos = 0;
+
+    listasDeCompras.forEach((lista) => {
+      if (lista.productos) {
+        lista.productos.forEach((prod) => {
+          totalProductos++;
+          const nombreProd = prod.Nombre || prod.nombre;
+          // Usar precio de bodega en lugar del precio de la lista
+          const precioBodega = getPrecioBodega(nombreProd);
+          const precio =
+            precioBodega > 0
+              ? precioBodega
+              : parseFloat(prod.precioPorPaquete) || 0;
+          // Usar cantidad máxima de bodega
+          const cantMaximaBodega = getCantidadMaximaBodega(nombreProd);
+          const cantidadNecesaria =
+            cantMaximaBodega > 0
+              ? cantMaximaBodega
+              : parseFloat(prod.cantidadSugerida) || 0;
+          const cantidadExistente = parseFloat(prod.cantidadExistente) || 0;
+          // El presupuesto es directamente el precio de bodega
+          totalPresupuesto += precio;
+
+          // Clasificar urgencia
+          const porcentajeExistente =
+            (cantidadExistente / cantidadNecesaria) * 100;
+          if (porcentajeExistente <= 10) {
+            productosUrgentes++;
+          } else if (porcentajeExistente <= 30) {
+            productosBajos++;
+          }
+        });
+      }
+    });
+
+    return {
+      totalProductos,
+      totalPresupuesto,
+      productosUrgentes,
+      productosBajos,
+    };
+  }, [listasDeCompras, datosBodega]);
+
+  // Calcular nivel de urgencia de un producto
+  const getNivelUrgencia = (prod, cantidadSugeridaOverride = null) => {
+    const cantidadExistente = parseFloat(prod.cantidadExistente) || 0;
+    const cantidadSugerida =
+      cantidadSugeridaOverride !== null
+        ? cantidadSugeridaOverride
+        : parseFloat(prod.cantidadSugerida) || 1;
+    const porcentaje = (cantidadExistente / cantidadSugerida) * 100;
+
+    if (porcentaje <= 10)
+      return { nivel: "critico", texto: "URGENTE", color: "#dc3545" };
+    if (porcentaje <= 30)
+      return { nivel: "bajo", texto: "Bajo", color: "#fd7e14" };
+    if (porcentaje <= 60)
+      return { nivel: "medio", texto: "Medio", color: "#ffc107" };
+    return { nivel: "normal", texto: "Normal", color: "#28a745" };
+  };
+
+  // Abrir modal de compra
+  const abrirModalCompra = (producto, listaId) => {
+    setProductoSeleccionado({ ...producto, listaId });
+    setDatosCompra({
+      cantidadComprada: producto.cantidadSugerida || "",
+      costoTotal: producto.precioPorPaquete || "",
+      cantidadPorPaquete: producto.cantidadPorPaquete || "",
+    });
+    setModalAbierto(true);
+  };
+
+  // Cerrar modal
+  const cerrarModal = () => {
+    setModalAbierto(false);
+    setProductoSeleccionado(null);
+    setDatosCompra({
+      cantidadComprada: "",
+      costoTotal: "",
+      cantidadPorPaquete: "",
+    });
+  };
+
+  // Confirmar compra y actualizar bodega
+  const confirmarCompra = async () => {
+    if (!productoSeleccionado || !user) {
+      alert("Error: No hay producto seleccionado o usuario no autenticado");
       return;
     }
 
-    const nuevaOrden = {
-      id: producto.Nombre + Date.now(),
-      nombre: producto.Nombre,
-      cantidadExistente: producto.cantidadExistente,
-      cantidadMaxima: producto.cantidadMaxima,
-      precioPorPaquete: producto.precioPorPaquete,
-      unidadDeMedida: producto.unidadDeMedida,
-      codigoUnico: producto.codigoUnico,
-      estado: "activa",
+    const nombreProducto =
+      productoSeleccionado.Nombre || productoSeleccionado.nombre;
+    const cantidadActual =
+      parseFloat(productoSeleccionado.cantidadExistente) || 0;
+    const cantidadNueva =
+      cantidadActual + parseFloat(datosCompra.cantidadComprada);
+
+    // Datos del gasto/compra
+    const gastoData = {
+      nombre: nombreProducto,
+      cantidadComprada: parseFloat(datosCompra.cantidadComprada) || 0,
+      costoTotal: parseFloat(datosCompra.costoTotal) || 0,
+      cantidadPorPaquete: parseFloat(datosCompra.cantidadPorPaquete) || 1,
+      unidadDeMedida: productoSeleccionado.unidadDeMedida || "",
       fecha: new Date().toISOString(),
-      llega: "",
-      codigodellocal: usurio.direciondellocal,
+      fechaFormateada: new Date().toLocaleDateString("es-MX"),
+      listaId: productoSeleccionado.listaId || "",
     };
-
-    alert(`¡Orden de compra creada y activada para ${producto.Nombre}!`);
-
-    try {
-      const ordenesRef = doc(
-        db,
-        "usuarios",
-        user.email,
-        "Compras",
-        "Ordenesdecompra"
-      );
-
-      await setDoc(
-        ordenesRef,
-        {
-          [nuevaOrden.id]: nuevaOrden,
-        },
-        { merge: true }
-      );
-
-      guardarEnLocalStorage(nuevaOrden.id, nuevaOrden); // Guardar en LocalStorage
-      setcargadatootraves((prev) => !prev); // Forzar recarga
-    } catch (error) {
-      console.error("Error al guardar la orden en Firebase:", error);
-    }
-  };
-
-  // 5️⃣ Función para actualizar el estado de una orden local
-  const handleActualizarEstadoOrden = async (ordenId, nuevoEstado) => {
-    const nuevasOrdenes = ordenes.map((orden) =>
-      orden.id === ordenId ? { ...orden, estado: nuevoEstado } : orden
-    );
-    setOrdenes(nuevasOrdenes);
-
-    // Actualizar en LocalStorage
-    const dataExistente =
-      JSON.parse(localStorage.getItem("comprasusuario")) || [];
-    let Compra = dataExistente.find((obj) => obj.id === "Ordenesdecompra");
-    if (Compra && Compra[ordenId]) {
-      Compra[ordenId].estado = nuevoEstado;
-      localStorage.setItem("comprasusuario", JSON.stringify(dataExistente));
-    }
-
-    // Actualizar en Firestore 🔥
-    try {
-      const ordenesRef = doc(
-        db,
-        "usuarios",
-        user.email,
-        "Compras",
-        "Ordenesdecompra"
-      );
-      await setDoc(
-        ordenesRef,
-        {
-          [ordenId]: {
-            ...Compra[ordenId],
-          },
-        },
-        { merge: true }
-      );
-    } catch (error) {
-      console.error("Error al actualizar la orden en Firebase:", error);
-    }
-
-    // Actualizar estadísticas
-    const activas = nuevasOrdenes.filter((o) => o.estado === "activa").length;
-    const realizadas = nuevasOrdenes.filter(
-      (o) => o.estado === "realizada"
-    ).length;
-    setEstadisticas({ activas, realizadas });
-
-    // 🗑️ Eliminar producto bajo stock asociado a la orden
-    const ordenRealizada = ordenes.find((o) => o.id === ordenId);
-    if (ordenRealizada && ordenRealizada.nombre) {
-      const nuevosProductosBajos = { ...productosBajos };
-      delete nuevosProductosBajos[ordenRealizada.nombre];
-
-      setProductosBajos(nuevosProductosBajos);
-      localStorage.setItem(
-        "productosBajos",
-        JSON.stringify(nuevosProductosBajos)
-      );
-    }
-  };
-
-  /*estmos bien*/
-  /*actuliar bode*/
-
-  const actualizarProducto = async (produc, id, onActualizarLocal) => {
-    if (!user) return alert("Usuario no autenticado");
 
     try {
       const ref = doc(
@@ -231,379 +210,675 @@ useEffect(() => {
         "usuarios",
         user.email,
         "Bodega",
-        "ProductosDeComida"
+        "ProductosDeComida",
       );
+
       await updateDoc(ref, {
-        [`${id}.cantidadExistente`]: produc.cantidadMaxima,
+        [`${nombreProducto}.cantidadExistente`]: cantidadNueva,
+        [`${nombreProducto}.precioPorPaquete`]: datosCompra.costoTotal,
+        [`${nombreProducto}.cantidadPorPaquete`]:
+          datosCompra.cantidadPorPaquete,
       });
 
-      onActualizarLocal(id, produc.cantidadMaxima);
-      alert("Producto actualizado correctamente");
-    } catch (error) {
-      console.error("Error actualizando producto:", error);
-      alert("Error al actualizar producto");
-    }
-  };
+      // Guardar en colección Gastos en Firebase
+      const gastosRef = collection(db, "usuarios", user.email, "Gastos");
+      await addDoc(gastosRef, gastoData);
 
-  /*aculisarlocal 2*/
-
-  const handleActualizarLocal2 = (id, nuevosDatos, eliminado = false) => {
-    const nuevaData = [...bodegausaurio];
-    const productoObj = nuevaData[0];
-
-    if (productoObj) {
-      if (eliminado) {
-        delete productoObj[id];
-      } else if (productoObj[id]) {
-        productoObj[id] = {
-          ...productoObj[id],
-          cantidadExistente: nuevosDatos,
+      // Guardar en localStorage - actualizar bodega
+      const nuevaData = JSON.parse(localStorage.getItem("bodegausuario")) || [];
+      const productoObj = nuevaData[0];
+      if (productoObj && productoObj[nombreProducto]) {
+        productoObj[nombreProducto] = {
+          ...productoObj[nombreProducto],
+          cantidadExistente: cantidadNueva,
+          precioPorPaquete: datosCompra.costoTotal,
+          cantidadPorPaquete: datosCompra.cantidadPorPaquete,
         };
+        localStorage.setItem("bodegausuario", JSON.stringify(nuevaData));
       }
-      localStorage.setItem("bodegausuario", JSON.stringify(nuevaData));
+
+      // Guardar en localStorage - lista de productos comprados
+      const productosCompradosLocal =
+        JSON.parse(localStorage.getItem("productosComprados")) || [];
+      productosCompradosLocal.push(gastoData);
+      localStorage.setItem(
+        "productosComprados",
+        JSON.stringify(productosCompradosLocal),
+      );
+
+      // Actualizar estado local de gastos
+      setListaGastos(productosCompradosLocal);
+
+      // Eliminar producto de la lista de compras en Firebase
+      const listaId = productoSeleccionado.listaId;
+      const listaActual = listasDeCompras.find((l) => l.id === listaId);
+      if (listaActual && listaActual.productos) {
+        const productosActualizados = listaActual.productos.filter(
+          (p) => (p.Nombre || p.nombre) !== nombreProducto,
+        );
+
+        const listaRef = doc(
+          db,
+          "usuarios",
+          "principamorasadmi@moritas.com",
+          "ListasDeCompras",
+          listaId,
+        );
+
+        await updateDoc(listaRef, {
+          productos: productosActualizados,
+          total: productosActualizados.length,
+        });
+
+        // Actualizar estado local de listas
+        setListasDeCompras((prev) =>
+          prev
+            .map((lista) =>
+              lista.id === listaId
+                ? {
+                    ...lista,
+                    productos: productosActualizados,
+                    total: productosActualizados.length,
+                  }
+                : lista,
+            )
+            .filter((lista) => lista.productos && lista.productos.length > 0),
+        );
+      }
+
+      // Marcar como comprado
+      setProductosComprados(
+        (prev) =>
+          new Set([
+            ...prev,
+            `${productoSeleccionado.listaId}-${nombreProducto}`,
+          ]),
+      );
+
+      alert(`¡Compra de ${nombreProducto} registrada exitosamente!`);
+      cerrarModal();
+      setcargadatootraves((prev) => !prev);
+    } catch (error) {
+      console.error("Error al actualizar bodega:", error);
+      alert("Error al registrar la compra");
     }
   };
 
-  /*fin de actuñlliarlocal */
+  // Eliminar gasto de la lista
+  const eliminarGasto = (index) => {
+    if (!window.confirm("¿Estás seguro de eliminar este gasto?")) return;
 
-  /*filtra oden de compras por fchas de creaciion */
-
-  const [fechaInicio, setFechaInicio] = useState(() => {
-    const today = new Date();
-    const firstDayOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
-    return firstDayOfMonth.toISOString().split("T")[0]; // YYYY-MM-DD
-  });
-
-  const [fechaFin, setFechaFin] = useState(() => {
-    const today = new Date();
-    const lastDayOfMonth = new Date(
-      today.getFullYear(),
-      today.getMonth() + 1,
-      0
+    const gastosActualizados = listaGastos.filter((_, i) => i !== index);
+    setListaGastos(gastosActualizados);
+    localStorage.setItem(
+      "productosComprados",
+      JSON.stringify(gastosActualizados),
     );
-    return lastDayOfMonth.toISOString().split("T")[0]; // Formato YYYY-MM-DD
-  });
-
-  const [nombreFiltro, setNombreFiltro] = useState("");
-
-  const ordenesRealizadas = ordenes.filter((o) => o.estado === "realizada");
-
-  const ordenesFiltradas = ordenesRealizadas.filter((orden) => {
-    const fechaOrden = new Date(orden.fecha);
-
-    if (fechaInicio) {
-      const inicio = new Date(fechaInicio);
-      if (fechaOrden < inicio) return false;
-    }
-
-    if (fechaFin) {
-      const fin = new Date(fechaFin);
-      fin.setHours(23, 59, 59, 999);
-      if (fechaOrden > fin) return false;
-    }
-
-    if (nombreFiltro) {
-      const nombreEnMinusculas = orden.nombre.toLowerCase();
-      const filtroEnMinusculas = nombreFiltro.toLowerCase();
-      if (!nombreEnMinusculas.includes(filtroEnMinusculas)) return false;
-    }
-
-    return true;
-  });
-
-  /*fin del filtro de feceh de prodictos */
-
-  /*ttotal del preco*/
-  const totalPrecio = useMemo(() => {
-    return ordenesFiltradas.reduce((total, orden) => {
-      const precio = parseFloat(orden.precioPorPaquete);
-      return total + precio;
-    }, 0);
-  }, [ordenesFiltradas]);
-
-  /*ENVIAE MENSEAJ WASP DE AYUDA*/
-
-  const phoneNumber = "+593963200325"; // sin espacios ni signos, código de país incluido
-  const message = "¡Hola! mesecito ayuda con la orden de compra.";
-
-  const handleSendWhatsApp = () => {
-    const url = `https://wa.me/${phoneNumber}?text=${encodeURIComponent(
-      message
-    )}`;
-    window.open(url, "_blank");
   };
 
-  /*fin de enviar mensaje de wasap */
+  // Eliminar producto de la lista de compras
+  const eliminarProductoCompra = async (listaId, nombreProducto) => {
+    if (
+      !window.confirm(
+        `¿Estás seguro de eliminar ${nombreProducto} de la lista?`,
+      )
+    )
+      return;
 
-  // La función que evalúa si un producto está activo
-  // Componente Padre
+    try {
+      const listaActual = listasDeCompras.find((l) => l.id === listaId);
+      if (listaActual && listaActual.productos) {
+        const productosActualizados = listaActual.productos.filter(
+          (p) => (p.Nombre || p.nombre) !== nombreProducto,
+        );
 
-  const resultados = ordenes.filter((o) => o.estado === "realizada");
+        const listaRef = doc(
+          db,
+          "usuarios",
+          "principamorasadmi@moritas.com",
+          "ListasDeCompras",
+          listaId,
+        );
 
-  console.log(resultados);
+        await updateDoc(listaRef, {
+          productos: productosActualizados,
+          total: productosActualizados.length,
+        });
+
+        // Actualizar estado local
+        setListasDeCompras((prev) =>
+          prev
+            .map((lista) =>
+              lista.id === listaId
+                ? {
+                    ...lista,
+                    productos: productosActualizados,
+                    total: productosActualizados.length,
+                  }
+                : lista,
+            )
+            .filter((lista) => lista.productos && lista.productos.length > 0),
+        );
+      }
+    } catch (error) {
+      console.error("Error al eliminar producto:", error);
+      alert("Error al eliminar el producto");
+    }
+  };
+
+  // Formatear dinero
+  const formatearDinero = (cantidad) => {
+    return new Intl.NumberFormat("es-MX", {
+      style: "currency",
+      currency: "MXN",
+    }).format(cantidad);
+  };
 
   return (
-    <>
-      <div className="productosbajos">
-        <h2 className="titulocopras">Productos en bajo stock</h2>
-        {Object.keys(productosBajos).length === 0 ? (
-          <p>No hay productos en bajo stock</p>
-        ) : (
-          <ul className="contepructosbjisbidega">
-            {Object.entries(productosBajos).map(([key, prod]) => (
-              <li className="detalleproducto" key={key}>
-                <p className="titpuctoscomprs">{prod.Nombre}</p>
-                <p className="cantipruccompora">
-                  Exite:{prod.cantidadExistente} {prod.unidadDeMedida}
-                </p>
+    <div className="compras-dashboard">
+      {/* Encabezado Principal */}
+      <header className="compras-header">
+        <h1 className="compras-titulo">
+          <span className="icono-carrito">🛒</span>
+          Gestión de Compras
+        </h1>
+        <p className="compras-subtitulo">
+          Administra compras pendientes y gastos realizados
+        </p>
+      </header>
 
-                {ordenes.some(
-                  (o) => o.nombre === prod.Nombre && o.estado === "activa"
-                ) ? (
-                  <>
-                    <p>✔️La orden fue creada</p>
-                  </>
-                ) : (
-                  <>
-                    {prod.cantidadExistente - prod.cantidadMinima / 2 <= 0 ? (
-                      <p>El producto llego al punto critico</p>
-                    ) : (
-                      <p>
-                        Falta:{" "}
-                        {prod.cantidadExistente - prod.cantidadMinima / 2}{" "}
-                        {prod.unidadDeMedida} para llegara al punto critico
-                      </p>
-                    )}
-
-                    <button
-                      className="botonagregarorden"
-                      onClick={() => handleAgregarOrden(prod)}
-                    >
-                      Crear orden de compra
-                    </button>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
+      {/* Tabs de navegación */}
+      <div className="compras-tabs">
+        <button
+          className={`tab-btn ${vistaActiva === "compras" ? "activo" : ""}`}
+          onClick={() => setVistaActiva("compras")}
+        >
+          <span className="tab-icono">📋</span>
+          Por Comprar
+          <span className="tab-badge">{resumenPresupuesto.totalProductos}</span>
+        </button>
+        <button
+          className={`tab-btn ${vistaActiva === "gastos" ? "activo" : ""}`}
+          onClick={() => setVistaActiva("gastos")}
+        >
+          <span className="tab-icono">✅</span>
+          Gastos Realizados
+          <span className="tab-badge gastos-badge">{listaGastos.length}</span>
+        </button>
       </div>
 
-      <article className="containerdetalles">
-        <h2 className="titulocopras">Resumen de Órdenes de Compra</h2>
-
-        <section className="estadisticas">
-          <div
-            className={`tarjeta ${
-              ordeneactivas ? "estado-inactivo" : "estado-activo"
-            }`}
-            onClick={abriractivas}
-          >
-            <span className="icono">✅</span>
-            <h3>Órdenes activas</h3>
+      {/* Panel de Resumen de Presupuesto - Solo en vista compras */}
+      {vistaActiva === "compras" && (
+        <section className="presupuesto-panel">
+          <div className="presupuesto-card presupuesto-total">
+            <div className="presupuesto-icono">💰</div>
+            <div className="presupuesto-info">
+              <span className="presupuesto-label">Presupuesto Necesario</span>
+              <span className="presupuesto-valor">
+                {formatearDinero(resumenPresupuesto.totalPresupuesto)}
+              </span>
+            </div>
           </div>
 
-          <div
-            className={`tarjeta ${
-              ordeneactivas ? "estado-activo" : "estado-inactivo"
-            }`}
-            onClick={abrirrelisadas}
-          >
-            <span className="icono">📦</span>
-            <h3>Órdenes realizadas</h3>
+          <div className="presupuesto-card presupuesto-productos">
+            <div className="presupuesto-icono">📦</div>
+            <div className="presupuesto-info">
+              <span className="presupuesto-label">Total Productos</span>
+              <span className="presupuesto-valor">
+                {resumenPresupuesto.totalProductos}
+              </span>
+            </div>
+          </div>
+
+          <div className="presupuesto-card presupuesto-urgente">
+            <div className="presupuesto-icono">🔴</div>
+            <div className="presupuesto-info">
+              <span className="presupuesto-label">Urgentes</span>
+              <span className="presupuesto-valor">
+                {resumenPresupuesto.productosUrgentes}
+              </span>
+            </div>
+          </div>
+
+          <div className="presupuesto-card presupuesto-bajo">
+            <div className="presupuesto-icono">🟠</div>
+            <div className="presupuesto-info">
+              <span className="presupuesto-label">Stock Bajo</span>
+              <span className="presupuesto-valor">
+                {resumenPresupuesto.productosBajos}
+              </span>
+            </div>
           </div>
         </section>
-      </article>
-
-      {ordeneactivas ? (
-        <>
-          {/* Órdenes Realizadas */}
-          <div className="ordenes-container">
-            {ordenesRealizadas.length === 0 ? null : (
-              <>
-                <div className="filtros">
-                  <label className="tuutlodelimputbudcar">
-                    Buscar por nombre:
-                    <input
-                      type="text"
-                      className="imputbusvar"
-                      value={nombreFiltro}
-                      onChange={(e) => setNombreFiltro(e.target.value)}
-                      placeholder="Buscar orden..."
-                    />
-                  </label>
-
-                  <article className="CONTEFECAHSFITOS">
-                    <p className="tuutfechas">Filtrar por fecha</p>
-
-                    <section className="CONTEFECAHSFITOS2">
-                      <label className="tuutlodelimput">
-                        Fecha Inicio:
-                        <input
-                          className="imputbusvarfeca"
-                          type="date"
-                          value={fechaInicio}
-                          onChange={(e) => setFechaInicio(e.target.value)}
-                        />
-                      </label>
-
-                      <label className="tuutlodelimput">
-                        Fecha Fin:
-                        <input
-                          className="imputbusvarfeca"
-                          type="date"
-                          value={fechaFin}
-                          onChange={(e) => setFechaFin(e.target.value)}
-                        />
-                      </label>
-                    </section>
-                  </article>
-                </div>
-
-                <ul className="ordeneslista">
-                  {ordenesFiltradas.map((orden) => (
-                    <li className="CARDorderealsiada" key={orden.id}>
-                      <h2>{orden.id}</h2>
-
-                      <div className="contedetelledepdixo">
-                        <p>Orden pedida para {orden.nombre}</p>
-                        <p>
-                          Cantidad recivida {orden.cantidadMaxima}{" "}
-                          {orden.unidadDeMedida}
-                        </p>
-
-                        <p>Fecha recivida {orden.llega}</p>
-
-                        <p className="totaldepedifo">
-                          Total de la orden $ {orden.precioPorPaquete}
-                        </p>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </div>
-
-          <Finansasdecompras
-            ordenesFiltradas={ordenesFiltradas}
-            fechaFin={fechaFin}
-            fechaInicio={fechaInicio}
-            nombreFiltro={nombreFiltro}
-            totalPrecio={totalPrecio}
-            numerorelisada={ordenesFiltradas.length}
-          />
-        </>
-      ) : (
-        <>
-          {/* Órdenes Activas */}
-          {ordenes.filter((o) => o.estado === "activa").length > 0 ? (
-            <div className="ordenesactivsd">
-              <h2 className="titulocopras">
-                Órdenes de compra activas: {estadisticas.activas}{" "}
-              </h2>
-
-              <ul className="ordeneslistasc">
-                {ordenes
-                  .filter((o) => o.estado === "activa")
-                  .map((orden) => (
-                    <li className="cardactivass" key={orden.id}>
-                      <div className="card">
-                        <div>
-                          <h2 className="titulocopras2">{orden.nombre}</h2>
-                        </div>
-
-                        <div className="card-body">
-                          <p className="pw">
-                            Cantidad solicitada: {orden.cantidadMaxima}{" "}
-                            {orden.unidadDeMedida}
-                          </p>
-                          <p className="pw"> Llegada estimada: {orden.fecha}</p>
-                          <p className="estado">Estado: {orden.estado}</p>
-                        </div>
-                      </div>
-                      <h2 className="tit"> codigo: {orden.id}</h2>
-
-                      <div className="contebtns">
-                        <button
-                          className="btnmrcomo9relisa"
-                          onClick={async () => {
-                            await handleActualizarEstadoOrden(
-                              orden.id,
-                              "realizada"
-                            );
-                            await actualizarProducto(
-                              orden,
-                              orden.nombre,
-                              handleActualizarLocal2
-                            );
-                            alert(
-                              `¡Orden de compra para ${orden.nombre} marcada como realizada!`
-                            );
-                            setcargadatootraves((prev) => !prev); // Forzar recarga
-                          }}
-                        >
-                          Marcar como Realizada
-                        </button>
-
-                        <button
-                          className="bntaydaordedecompras"
-                          onClick={handleSendWhatsApp}
-                        >
-                          Ayuda
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-              </ul>
-      
-      
-      
-      
-      
-      
-      
-            </div>
-          ):
-          
-         <div className="finanzas-compras-empty">
-          <p>No hay compras registradas</p>
-      </div>
-          
-          }
-        </>
       )}
 
-      <div>
-        
-{
-  ordenesRealizadas.length === 0 ? 
-  
-null
-  :
-<>
- <EstadisticasConGraficos data={resultados} />
-        
-<div>
+      {/* Lista de Compras - Solo en vista compras */}
+      {vistaActiva === "compras" && (
+        <section className="compras-contenido">
+          {listasDeCompras.length === 0 ? (
+            <div className="sin-compras">
+              <span className="sin-compras-icono">✅</span>
+              <h3>¡No hay compras pendientes!</h3>
+              <p>Tu inventario está completo</p>
+            </div>
+          ) : (
+            listasDeCompras.map((lista) => {
+              const productosLista = lista.productos || [];
+              const totalLista = productosLista.reduce((sum, p) => {
+                const nombreP = p.Nombre || p.nombre;
+                const precioBodega = getPrecioBodega(nombreP);
+                const precio =
+                  precioBodega > 0
+                    ? precioBodega
+                    : parseFloat(p.precioPorPaquete) || 0;
+                return sum + precio;
+              }, 0);
 
-compras extraordinarias 
+              return (
+                <div key={lista.id} className="compras-lista-card">
+                  {/* Encabezado de Lista */}
+                  <div className="compras-lista-header">
+                    <div className="lista-info-principal">
+                      <h2 className="lista-titulo">📋 {lista.id}</h2>
+                      <div className="lista-meta">
+                        <span className="lista-fecha">
+                          📅{" "}
+                          {new Date(lista.fecha).toLocaleDateString("es-MX", {
+                            weekday: "long",
+                            year: "numeric",
+                            month: "long",
+                            day: "numeric",
+                          })}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="lista-resumen-rapido">
+                      <div className="resumen-item">
+                        <span className="resumen-numero">
+                          {productosLista.length}
+                        </span>
+                        <span className="resumen-texto">productos</span>
+                      </div>
+                      <div className="resumen-item resumen-precio">
+                        <span className="resumen-numero">
+                          {formatearDinero(totalLista)}
+                        </span>
+                        <span className="resumen-texto">estimado</span>
+                      </div>
+                    </div>
+                  </div>
 
-</div>
+                  {/* Tabla de Productos */}
+                  <div className="productos-tabla-container">
+                    <table className="productos-tabla">
+                      <thead>
+                        <tr>
+                          <th className="col-estado">Estado</th>
+                          <th className="col-producto">Producto</th>
+                          <th className="col-existente">En Bodega</th>
+                          <th className="col-necesario">Necesitas</th>
+                          <th className="col-costo-sug">Costo/Paq</th>
+                          <th className="col-precio">Total Est.</th>
+                          <th className="col-accion">Acción</th>
+                          <th className="col-eliminar">Eliminar</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {productosLista.map((prod, index) => {
+                          const nombreProd = prod.Nombre || prod.nombre;
+                          const estaComprado = productosComprados.has(
+                            `${lista.id}-${nombreProd}`,
+                          );
+                          // Usar precio de bodega directamente
+                          const precioBodega = getPrecioBodega(nombreProd);
+                          const precioLista =
+                            parseFloat(prod.precioPorPaquete) || 0;
+                          const precio =
+                            precioBodega > 0 ? precioBodega : precioLista;
+                          // Usar cantidad máxima de bodega
+                          const cantMaximaBodega =
+                            getCantidadMaximaBodega(nombreProd);
+                          const cantidadNecesitas =
+                            cantMaximaBodega > 0
+                              ? cantMaximaBodega
+                              : parseFloat(prod.cantidadSugerida) || 0;
+                          // Calcular urgencia con la cantidad correcta
+                          const urgencia = getNivelUrgencia(
+                            prod,
+                            cantidadNecesitas,
+                          );
+                          // El costo estimado es el mismo precio de bodega
+                          const precioEstimado = precio;
 
+                          return (
+                            <tr
+                              key={index}
+                              className={`producto-fila ${estaComprado ? "comprado" : ""} urgencia-${urgencia.nivel}`}
+                            >
+                              <td className="col-estado">
+                                <span
+                                  className="estado-badge"
+                                  style={{
+                                    backgroundColor: estaComprado
+                                      ? "#28a745"
+                                      : urgencia.color,
+                                  }}
+                                >
+                                  {estaComprado ? "✓" : urgencia.texto}
+                                </span>
+                              </td>
+                              <td className="col-producto">
+                                <div className="producto-nombre-cell">
+                                  <span className="nombre-principal">
+                                    {nombreProd}
+                                  </span>
+                                  <span className="unidad-medida">
+                                    {prod.unidadDeMedida}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="col-existente">
+                                <div className="cantidad-cell">
+                                  <span className="cantidad-numero">
+                                    {prod.cantidadExistente || 0}
+                                  </span>
+                                  <div className="barra-nivel">
+                                    <div
+                                      className="barra-relleno"
+                                      style={{
+                                        width: `${Math.min(((prod.cantidadExistente || 0) / (cantidadNecesitas || 1)) * 100, 100)}%`,
+                                        backgroundColor: urgencia.color,
+                                      }}
+                                    ></div>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="col-necesario">
+                                <span className="cantidad-sugerida">
+                                  {cantidadNecesitas}
+                                </span>
+                              </td>
+                              <td className="col-costo-sug">
+                                <span className="costo-sugerido">
+                                  {formatearDinero(precio)}
+                                </span>
+                              </td>
+                              <td className="col-precio">
+                                <span className="precio-estimado">
+                                  {formatearDinero(precioEstimado)}
+                                </span>
+                              </td>
+                              <td className="col-accion">
+                                <button
+                                  className={`btn-marcar-comprado ${estaComprado ? "completado" : ""}`}
+                                  onClick={() =>
+                                    abrirModalCompra(prod, lista.id)
+                                  }
+                                  disabled={estaComprado}
+                                >
+                                  {estaComprado ? "✓ Comprado" : "Comprar"}
+                                </button>
+                              </td>
+                              <td className="col-eliminar-compra">
+                                <button
+                                  className="btn-eliminar-gasto"
+                                  onClick={() =>
+                                    eliminarProductoCompra(lista.id, nombreProd)
+                                  }
+                                  title="Eliminar producto"
+                                >
+                                  ✕
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
 
+                  {/* Footer de lista */}
+                  <div className="compras-lista-footer">
+                    <div className="footer-leyenda">
+                      <span className="leyenda-item">
+                        <span className="circulo-urgente"></span> Urgente
+                      </span>
+                      <span className="leyenda-item">
+                        <span className="circulo-bajo"></span> Bajo
+                      </span>
+                      <span className="leyenda-item">
+                        <span className="circulo-medio"></span> Medio
+                      </span>
+                      <span className="leyenda-item">
+                        <span className="circulo-normal"></span> Normal
+                      </span>
+                    </div>
+                    <div className="footer-total">
+                      <span>Total Lista:</span>
+                      <strong>{formatearDinero(totalLista)}</strong>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </section>
+      )}
 
+      {/* Sección de Gastos Realizados */}
+      {vistaActiva === "gastos" && (
+        <section className="gastos-contenido">
+          {listaGastos.length === 0 ? (
+            <div className="sin-gastos">
+              <span className="sin-gastos-icono">📭</span>
+              <h3>No hay gastos registrados</h3>
+              <p>Los productos que compres aparecerán aquí</p>
+            </div>
+          ) : (
+            <div className="gastos-lista-card">
+              <div className="gastos-lista-header">
+                <h2 className="gastos-titulo">💸 Gastos Realizados</h2>
+                <div className="gastos-resumen">
+                  <span className="gastos-total-productos">
+                    {listaGastos.length} productos
+                  </span>
+                  <span className="gastos-total-dinero">
+                    {formatearDinero(
+                      listaGastos.reduce(
+                        (sum, g) => sum + (g.costoTotal || 0),
+                        0,
+                      ),
+                    )}
+                  </span>
+                </div>
+              </div>
 
+              <div className="gastos-tabla-container">
+                <table className="gastos-tabla">
+                  <thead>
+                    <tr>
+                      <th>Producto</th>
+                      <th>Cantidad</th>
+                      <th>Costo</th>
+                      <th>Fecha</th>
+                      <th className="col-eliminar">Eliminar</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {listaGastos.map((gasto, index) => (
+                      <tr key={index} className="gasto-fila">
+                        <td className="gasto-producto">
+                          <span className="gasto-nombre">{gasto.nombre}</span>
+                          <span className="gasto-unidad">
+                            {gasto.unidadDeMedida}
+                          </span>
+                        </td>
+                        <td className="gasto-cantidad">
+                          {gasto.cantidadComprada} {gasto.unidadDeMedida}
+                        </td>
+                        <td className="gasto-costo">
+                          {formatearDinero(gasto.costoTotal)}
+                        </td>
+                        <td className="gasto-fecha">{gasto.fechaFormateada}</td>
+                        <td className="gasto-eliminar">
+                          <button
+                            className="btn-eliminar-gasto"
+                            onClick={() => eliminarGasto(index)}
+                            title="Eliminar gasto"
+                          >
+                            ✕
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
 
+              <div className="gastos-footer">
+                <div className="gastos-total-final">
+                  <span>Total Gastado:</span>
+                  <strong>
+                    {formatearDinero(
+                      listaGastos.reduce(
+                        (sum, g) => sum + (g.costoTotal || 0),
+                        0,
+                      ),
+                    )}
+                  </strong>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
-</>
+      {/* Modal de Compra Mejorado */}
+      {modalAbierto && (
+        <div className="modal-overlay-nuevo" onClick={cerrarModal}>
+          <div
+            className="modal-compra-nuevo"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header-nuevo">
+              <h2>🛒 Registrar Compra</h2>
+              <button className="modal-cerrar" onClick={cerrarModal}>
+                ×
+              </button>
+            </div>
 
+            <div className="modal-producto-info">
+              <span className="modal-producto-nombre">
+                {productoSeleccionado?.Nombre || productoSeleccionado?.nombre}
+              </span>
+              <span
+                className="modal-urgencia-badge"
+                style={{
+                  backgroundColor: getNivelUrgencia(productoSeleccionado).color,
+                }}
+              >
+                {getNivelUrgencia(productoSeleccionado).texto}
+              </span>
+            </div>
 
+            <div className="modal-form-nuevo">
+              <div className="form-grupo">
+                <label>
+                  <span className="label-icono">📦</span>
+                  Cantidad Comprada
+                </label>
+                <div className="input-con-unidad">
+                  <input
+                    type="number"
+                    value={datosCompra.cantidadComprada}
+                    onChange={(e) =>
+                      setDatosCompra({
+                        ...datosCompra,
+                        cantidadComprada: e.target.value,
+                      })
+                    }
+                    placeholder="0"
+                  />
+                  <span className="unidad">
+                    {productoSeleccionado?.unidadDeMedida}
+                  </span>
+                </div>
+              </div>
 
-}
-       
-        
+              <div className="form-grupo">
+                <label>
+                  <span className="label-icono">💵</span>
+                  Costo del Paquete
+                </label>
+                <div className="input-con-unidad">
+                  <span className="signo-peso">$</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={datosCompra.costoTotal}
+                    onChange={(e) =>
+                      setDatosCompra({
+                        ...datosCompra,
+                        costoTotal: e.target.value,
+                      })
+                    }
+                    placeholder="0.00"
+                  />
+                </div>
+              </div>
+
+              <div className="form-grupo">
+                <label>
+                  <span className="label-icono">🔢</span>
+                  Cantidad por Paquete
+                </label>
+                <input
+                  type="number"
+                  value={datosCompra.cantidadPorPaquete}
+                  onChange={(e) =>
+                    setDatosCompra({
+                      ...datosCompra,
+                      cantidadPorPaquete: e.target.value,
+                    })
+                  }
+                  placeholder="Unidades por paquete"
+                />
+              </div>
+
+              <div className="modal-calculo-previo">
+                <div className="calculo-item">
+                  <span>Cantidad actual en bodega</span>
+                  <strong>
+                    {productoSeleccionado?.cantidadExistente || 0}{" "}
+                    {productoSeleccionado?.unidadDeMedida}
+                  </strong>
+                </div>
+                <div className="calculo-item destacado">
+                  <span>Nueva cantidad después de compra</span>
+                  <strong>
+                    {(parseFloat(productoSeleccionado?.cantidadExistente) ||
+                      0) + (parseFloat(datosCompra.cantidadComprada) || 0)}{" "}
+                    {productoSeleccionado?.unidadDeMedida}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="modal-acciones-nuevo">
+                <button className="btn-cancelar-nuevo" onClick={cerrarModal}>
+                  Cancelar
+                </button>
+                <button
+                  className="btn-confirmar-nuevo"
+                  onClick={confirmarCompra}
+                >
+                  ✓ Confirmar Compra
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
-    </>
+      )}
+    </div>
   );
 };
 
