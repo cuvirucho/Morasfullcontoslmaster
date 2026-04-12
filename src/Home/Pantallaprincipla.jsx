@@ -24,6 +24,7 @@ const Pantallaprincipla = () => {
     navigate("/");
   };
   //fin de cerrar sesion
+
   // Buscar datos en Firestore usando el correo
   useEffect(() => {
     const obtenerDatos = async () => {

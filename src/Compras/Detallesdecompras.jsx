@@ -34,12 +34,44 @@ const Detallesdecompras = ({ usurio }) => {
     }
   }, [cargadatootraves]);
 
-  // Cargar gastos desde localStorage
+  // Cargar gastos desde localStorage o Firebase
   useEffect(() => {
-    const gastosLocal =
-      JSON.parse(localStorage.getItem("productosComprados")) || [];
-    setListaGastos(gastosLocal);
-  }, [cargadatootraves]);
+    const cargarGastos = async () => {
+      const gastosLocal =
+        JSON.parse(localStorage.getItem("productosComprados")) || [];
+
+      // Si hay datos locales, usarlos
+      if (gastosLocal.length > 0) {
+        setListaGastos(gastosLocal);
+        return;
+      }
+
+      // Si no hay datos locales y hay usuario, buscar en Firebase
+      if (user?.email) {
+        try {
+          const gastosRef = collection(db, "usuarios", user.email, "Gastos");
+          const snapshot = await getDocs(gastosRef);
+          const gastosFirebase = snapshot.docs.map((doc) => ({
+            id: doc.id,
+            ...doc.data(),
+          }));
+
+          if (gastosFirebase.length > 0) {
+            // Guardar en localStorage para próximas cargas
+            localStorage.setItem(
+              "productosComprados",
+              JSON.stringify(gastosFirebase),
+            );
+            setListaGastos(gastosFirebase);
+          }
+        } catch (error) {
+          console.error("Error al cargar gastos desde Firebase:", error);
+        }
+      }
+    };
+
+    cargarGastos();
+  }, [cargadatootraves, user]);
 
   // Función para obtener el precio de bodega de un producto
   const getPrecioBodega = (nombreProducto) => {

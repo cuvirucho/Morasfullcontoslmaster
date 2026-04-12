@@ -9,6 +9,9 @@ import {
   startOfMonth,
   endOfMonth,
 } from "date-fns";
+import { collection, getDocs } from "firebase/firestore";
+import { db } from "../Firebase";
+import { useAuth } from "../AuthContext";
 import {
   BarChart,
   Bar,
@@ -22,6 +25,7 @@ import { Sparklines, SparklinesLine } from "react-sparklines";
 import { motion } from "framer-motion";
 
 const Ventassemanels = ({ ventasenlocal }) => {
+  const { user } = useAuth();
   const [modalOpen, setModalOpen] = useState(false);
   const [detalleDia, setDetalleDia] = useState([]);
   const [selectedWeekStart, setSelectedWeekStart] = useState(
@@ -42,18 +46,52 @@ const Ventassemanels = ({ ventasenlocal }) => {
     cantidadProductosDia: 0,
   });
 
-  // Cargar compras desde localStorage
+  // Cargar compras desde localStorage o Firebase
   useEffect(() => {
-    const comprasGuardadas = localStorage.getItem("productosComprados");
-    if (comprasGuardadas) {
-      try {
-        setProductosComprados(JSON.parse(comprasGuardadas));
-        console.log(comprasGuardadas);
-      } catch (e) {
-        console.error("Error al parsear productosComprados:", e);
+    const cargarCompras = async () => {
+      const comprasGuardadas = localStorage.getItem("productosComprados");
+
+      // Si hay datos locales, usarlos
+      if (comprasGuardadas) {
+        try {
+          const comprasLocal = JSON.parse(comprasGuardadas);
+          if (comprasLocal.length > 0) {
+            setProductosComprados(comprasLocal);
+            console.log("Compras cargadas desde localStorage");
+            return;
+          }
+        } catch (e) {
+          console.error("Error al parsear productosComprados:", e);
+        }
       }
-    }
-  }, []);
+
+      // Si no hay datos locales y hay usuario, buscar en Firebase
+      if (user?.email) {
+        try {
+          const gastosRef = collection(db, "usuarios", user.email, "Gastos");
+          const snapshot = await getDocs(gastosRef);
+          const comprasFirebase = snapshot.docs.map((doc) => ({
+            id: doc.id,
+            ...doc.data(),
+          }));
+
+          if (comprasFirebase.length > 0) {
+            // Guardar en localStorage para próximas cargas
+            localStorage.setItem(
+              "productosComprados",
+              JSON.stringify(comprasFirebase),
+            );
+            setProductosComprados(comprasFirebase);
+            console.log("Compras cargadas desde Firebase");
+          }
+        } catch (error) {
+          console.error("Error al cargar compras desde Firebase:", error);
+        }
+      }
+    };
+
+    cargarCompras();
+  }, [user]);
 
   const cardVariants = {
     hidden: { opacity: 0, y: 20 },

@@ -12,6 +12,9 @@ import {
   parseISO,
 } from "date-fns";
 import { es } from "date-fns/locale";
+import { collection, getDocs } from "firebase/firestore";
+import { db } from "../Firebase";
+import { useAuth } from "../AuthContext";
 import {
   AreaChart,
   Area,
@@ -31,22 +34,56 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 
 const Fujocaja = ({ ventasenlocal = [] }) => {
+  const { user } = useAuth();
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDay, setSelectedDay] = useState(null);
   const [viewMode, setViewMode] = useState("mensual"); // mensual | diario
   const [productosComprados, setProductosComprados] = useState([]);
 
-  // Cargar compras desde localStorage
+  // Cargar compras desde localStorage o Firebase
   useEffect(() => {
-    const comprasGuardadas = localStorage.getItem("productosComprados");
-    if (comprasGuardadas) {
-      try {
-        setProductosComprados(JSON.parse(comprasGuardadas));
-      } catch (e) {
-        console.error("Error al parsear productosComprados:", e);
+    const cargarCompras = async () => {
+      const comprasGuardadas = localStorage.getItem("productosComprados");
+
+      // Si hay datos locales, usarlos
+      if (comprasGuardadas) {
+        try {
+          const comprasLocal = JSON.parse(comprasGuardadas);
+          if (comprasLocal.length > 0) {
+            setProductosComprados(comprasLocal);
+            return;
+          }
+        } catch (e) {
+          console.error("Error al parsear productosComprados:", e);
+        }
       }
-    }
-  }, []);
+
+      // Si no hay datos locales y hay usuario, buscar en Firebase
+      if (user?.email) {
+        try {
+          const gastosRef = collection(db, "usuarios", user.email, "Gastos");
+          const snapshot = await getDocs(gastosRef);
+          const comprasFirebase = snapshot.docs.map((doc) => ({
+            id: doc.id,
+            ...doc.data(),
+          }));
+
+          if (comprasFirebase.length > 0) {
+            // Guardar en localStorage para próximas cargas
+            localStorage.setItem(
+              "productosComprados",
+              JSON.stringify(comprasFirebase),
+            );
+            setProductosComprados(comprasFirebase);
+          }
+        } catch (error) {
+          console.error("Error al cargar compras desde Firebase:", error);
+        }
+      }
+    };
+
+    cargarCompras();
+  }, [user]);
 
   // Helper para parsear fechas
   const parseFecha = (timestamp) => {
