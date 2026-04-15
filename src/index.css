@@ -704,6 +704,35 @@
   color: #ffffff;
   border: none;
   cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.btngiadecompra.yaenlista {
+  color: #28a745;
+  cursor: default;
+}
+
+.btngiadecompra:disabled {
+  opacity: 0.8;
+}
+
+/* Indicador de producto en lista */
+.indicadorenlista {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background-color: #28a745;
+  color: #fff;
+  padding: 3px 10px;
+  border-radius: 15px;
+  font-size: 0.7em;
+  margin-left: 10px;
+  font-weight: normal;
+}
+
+.productocardbjoestok.enlista {
+  opacity: 0.85;
+  border: 2px solid #28a745;
 }
 
 .articulospastel {
@@ -751,6 +780,161 @@
   border-radius: 4px;
 }
 /*fin productos en bjo stok*/
+
+/* Lista de compras pendiente de enviar */
+.contenedorlistacompras {
+  background-color: transparent;
+  width: 100%;
+  max-width: 750px;
+  margin: 10px auto 20px auto;
+  padding: 15px;
+  border-radius: 25px;
+  border: 1px solid #7802ff;
+  box-shadow: 1px 1px 40px rgb(34, 33, 33);
+}
+
+.listacomprasheader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 15px;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 0 5px;
+}
+
+.listacomprasheader .titulos {
+  margin: 0;
+  font-size: clamp(1.5rem, 2vw, 2.1rem);
+  color: #5f02b6;
+}
+
+.btnenviarlistacompras {
+  background-color: #5f02b6;
+  color: white;
+  border: none;
+  padding: 12px 24px;
+  border-radius: 12px;
+  font-size: clamp(1rem, 1.5vw, 1.2rem);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transition: all 0.3s ease;
+  box-shadow: 0 4px 15px rgba(95, 2, 182, 0.4);
+}
+
+.btnenviarlistacompras:hover {
+  background-color: #7802ff;
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(95, 2, 182, 0.5);
+}
+
+.btnenviarlistacompras:disabled {
+  background-color: #6c757d;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.listacomprasitems {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 300px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.itemlistacompra {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background-color: #5f02b6;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid #ddd;
+  transition: all 0.3s ease;
+}
+
+.itemlistacompra:hover {
+  transform: translateX(5px);
+  box-shadow: 0 4px 15px rgba(95, 2, 182, 0.3);
+}
+
+.infoitemcompra {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+
+.nombreitemcompra {
+  color: #ffffff;
+  font-weight: bold;
+  font-size: clamp(1.1rem, 1.5vw, 1.3rem);
+}
+
+.cantidaditemcompra {
+  color: rgba(255, 255, 255, 0.8);
+  font-size: clamp(0.9rem, 1.2vw, 1.1rem);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cantidaditemcompra::before {
+  content: "📦";
+  font-size: 0.9em;
+}
+
+.btnquitardelista {
+  background-color: transparent;
+  color: #ff4d4d;
+  border: none;
+  padding: 10px 14px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: clamp(1.2rem, 1.5vw, 1.4rem);
+  transition: all 0.3s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.btnquitardelista:hover {
+  color: #ff0000;
+  transform: scale(1.2);
+}
+
+.listacomprasitems::-webkit-scrollbar {
+  width: 8px;
+}
+
+.listacomprasitems::-webkit-scrollbar-track {
+  background: rgba(95, 2, 182, 0.1);
+  border-radius: 4px;
+}
+
+.listacomprasitems::-webkit-scrollbar-thumb {
+  background: #5f02b6;
+  border-radius: 4px;
+}
+
+.listacomprasitems::-webkit-scrollbar-thumb:hover {
+  background: #7802ff;
+}
+
+/* Contador de productos en header */
+.listacomprasheader .titulos {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+/* Fin lista de compras */
 
 /*prodctos serca de expirar */
 .titulono {

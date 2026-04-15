@@ -5,9 +5,11 @@ import {
   getDocs,
   updateDoc,
   addDoc,
+  deleteDoc,
 } from "firebase/firestore";
 import { useAuth } from "../AuthContext";
 import { db } from "../Firebase";
+import Estadisticascompar from "./Estadisticascompar";
 
 const Detallesdecompras = ({ usurio }) => {
   const [cargadatootraves, setcargadatootraves] = useState(false);
@@ -18,6 +20,15 @@ const Detallesdecompras = ({ usurio }) => {
   const [productoSeleccionado, setProductoSeleccionado] = useState(null);
   const [productosComprados, setProductosComprados] = useState(new Set());
   const [vistaActiva, setVistaActiva] = useState("compras"); // "compras" o "gastos"
+  const [mostrarTablaGastos, setMostrarTablaGastos] = useState(false);
+  const [modalEdicionAbierto, setModalEdicionAbierto] = useState(false);
+  const [gastoEditando, setGastoEditando] = useState(null);
+  const [datosEdicion, setDatosEdicion] = useState({
+    nombre: "",
+    cantidadComprada: "",
+    costoTotal: "",
+    unidadDeMedida: "",
+  });
   const [datosCompra, setDatosCompra] = useState({
     cantidadComprada: "",
     costoTotal: "",
@@ -254,7 +265,10 @@ const Detallesdecompras = ({ usurio }) => {
 
       // Guardar en colección Gastos en Firebase
       const gastosRef = collection(db, "usuarios", user.email, "Gastos");
-      await addDoc(gastosRef, gastoData);
+      const docRef = await addDoc(gastosRef, gastoData);
+
+      // Agregar el ID de Firebase al objeto de gasto
+      gastoData.id = docRef.id;
 
       // Guardar en localStorage - actualizar bodega
       const nuevaData = JSON.parse(localStorage.getItem("bodegausuario")) || [];
@@ -297,10 +311,15 @@ const Detallesdecompras = ({ usurio }) => {
           listaId,
         );
 
-        await updateDoc(listaRef, {
-          productos: productosActualizados,
-          total: productosActualizados.length,
-        });
+        // Si la lista queda vacía, eliminarla de Firebase
+        if (productosActualizados.length === 0) {
+          await deleteDoc(listaRef);
+        } else {
+          await updateDoc(listaRef, {
+            productos: productosActualizados,
+            total: productosActualizados.length,
+          });
+        }
 
         // Actualizar estado local de listas
         setListasDeCompras((prev) =>
@@ -337,8 +356,28 @@ const Detallesdecompras = ({ usurio }) => {
   };
 
   // Eliminar gasto de la lista
-  const eliminarGasto = (index) => {
+  const eliminarGasto = async (index) => {
     if (!window.confirm("¿Estás seguro de eliminar este gasto?")) return;
+
+    const gastoAEliminar = listaGastos[index];
+
+    // Si tiene ID de Firebase, eliminarlo también de Firebase
+    if (gastoAEliminar?.id && user?.email) {
+      try {
+        const gastoRef = doc(
+          db,
+          "usuarios",
+          user.email,
+          "Gastos",
+          gastoAEliminar.id,
+        );
+        await deleteDoc(gastoRef);
+      } catch (error) {
+        console.error("Error al eliminar gasto de Firebase:", error);
+        alert("Error al eliminar el gasto de la base de datos");
+        return;
+      }
+    }
 
     const gastosActualizados = listaGastos.filter((_, i) => i !== index);
     setListaGastos(gastosActualizados);
@@ -346,6 +385,85 @@ const Detallesdecompras = ({ usurio }) => {
       "productosComprados",
       JSON.stringify(gastosActualizados),
     );
+  };
+
+  // Abrir modal de edición de gasto
+  const abrirModalEdicion = (gasto, index) => {
+    setGastoEditando({ ...gasto, index });
+    setDatosEdicion({
+      nombre: gasto.nombre || "",
+      cantidadComprada: gasto.cantidadComprada || "",
+      costoTotal: gasto.costoTotal || "",
+      unidadDeMedida: gasto.unidadDeMedida || "",
+    });
+    setModalEdicionAbierto(true);
+  };
+
+  // Cerrar modal de edición
+  const cerrarModalEdicion = () => {
+    setModalEdicionAbierto(false);
+    setGastoEditando(null);
+    setDatosEdicion({
+      nombre: "",
+      cantidadComprada: "",
+      costoTotal: "",
+      unidadDeMedida: "",
+    });
+  };
+
+  // Guardar edición del gasto
+  const guardarEdicionGasto = async () => {
+    if (!gastoEditando) return;
+
+    const gastoActualizado = {
+      ...gastoEditando,
+      nombre: datosEdicion.nombre,
+      cantidadComprada: parseFloat(datosEdicion.cantidadComprada) || 0,
+      costoTotal: parseFloat(datosEdicion.costoTotal) || 0,
+      unidadDeMedida: datosEdicion.unidadDeMedida,
+    };
+
+    // Actualizar en Firebase si tiene ID
+    if (gastoActualizado.id && user?.email) {
+      try {
+        const gastoRef = doc(
+          db,
+          "usuarios",
+          user.email,
+          "Gastos",
+          gastoActualizado.id,
+        );
+        await updateDoc(gastoRef, {
+          nombre: gastoActualizado.nombre,
+          cantidadComprada: gastoActualizado.cantidadComprada,
+          costoTotal: gastoActualizado.costoTotal,
+          unidadDeMedida: gastoActualizado.unidadDeMedida,
+        });
+      } catch (error) {
+        console.error("Error al actualizar gasto en Firebase:", error);
+        alert("Error al guardar los cambios en la base de datos");
+        return;
+      }
+    }
+
+    // Actualizar en localStorage y estado
+    const gastosActualizados = [...listaGastos];
+    gastosActualizados[gastoEditando.index] = {
+      ...gastosActualizados[gastoEditando.index],
+      nombre: gastoActualizado.nombre,
+      cantidadComprada: gastoActualizado.cantidadComprada,
+      costoTotal: gastoActualizado.costoTotal,
+      unidadDeMedida: gastoActualizado.unidadDeMedida,
+    };
+
+    setListaGastos(gastosActualizados);
+    localStorage.setItem(
+      "productosComprados",
+      JSON.stringify(gastosActualizados),
+    );
+
+    alert("¡Gasto actualizado correctamente!");
+    cerrarModalEdicion();
   };
 
   // Eliminar producto de la lista de compras
@@ -372,10 +490,15 @@ const Detallesdecompras = ({ usurio }) => {
           listaId,
         );
 
-        await updateDoc(listaRef, {
-          productos: productosActualizados,
-          total: productosActualizados.length,
-        });
+        // Si la lista queda vacía, eliminarla de Firebase
+        if (productosActualizados.length === 0) {
+          await deleteDoc(listaRef);
+        } else {
+          await updateDoc(listaRef, {
+            productos: productosActualizados,
+            total: productosActualizados.length,
+          });
+        }
 
         // Actualizar estado local
         setListasDeCompras((prev) =>
@@ -511,9 +634,8 @@ const Detallesdecompras = ({ usurio }) => {
                   {/* Encabezado de Lista */}
                   <div className="compras-lista-header">
                     <div className="lista-info-principal">
-                      <h2 className="lista-titulo">📋 {lista.id}</h2>
                       <div className="lista-meta">
-                        <span className="lista-fecha">
+                        <span className="lista-titulo">
                           📅{" "}
                           {new Date(lista.fecha).toLocaleDateString("es-MX", {
                             weekday: "long",
@@ -708,78 +830,78 @@ const Detallesdecompras = ({ usurio }) => {
             </div>
           ) : (
             <div className="gastos-lista-card">
-              <div className="gastos-lista-header">
-                <h2 className="gastos-titulo">💸 Gastos Realizados</h2>
-                <div className="gastos-resumen">
-                  <span className="gastos-total-productos">
-                    {listaGastos.length} productos
-                  </span>
-                  <span className="gastos-total-dinero">
-                    {formatearDinero(
-                      listaGastos.reduce(
-                        (sum, g) => sum + (g.costoTotal || 0),
-                        0,
-                      ),
-                    )}
-                  </span>
-                </div>
-              </div>
+              <Estadisticascompar gastos={listaGastos} />
 
-              <div className="gastos-tabla-container">
-                <table className="gastos-tabla">
-                  <thead>
-                    <tr>
-                      <th>Producto</th>
-                      <th>Cantidad</th>
-                      <th>Costo</th>
-                      <th>Fecha</th>
-                      <th className="col-eliminar">Eliminar</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {listaGastos.map((gasto, index) => (
-                      <tr key={index} className="gasto-fila">
-                        <td className="gasto-producto">
-                          <span className="gasto-nombre">{gasto.nombre}</span>
-                          <span className="gasto-unidad">
-                            {gasto.unidadDeMedida}
-                          </span>
-                        </td>
-                        <td className="gasto-cantidad">
-                          {gasto.cantidadComprada} {gasto.unidadDeMedida}
-                        </td>
-                        <td className="gasto-costo">
-                          {formatearDinero(gasto.costoTotal)}
-                        </td>
-                        <td className="gasto-fecha">{gasto.fechaFormateada}</td>
-                        <td className="gasto-eliminar">
-                          <button
-                            className="btn-eliminar-gasto"
-                            onClick={() => eliminarGasto(index)}
-                            title="Eliminar gasto"
-                          >
-                            ✕
-                          </button>
-                        </td>
+              {/* Botón para mostrar/ocultar tabla */}
+              <button
+                className="btn-toggle-tabla"
+                onClick={() => setMostrarTablaGastos(!mostrarTablaGastos)}
+              >
+                <span>
+                  {mostrarTablaGastos
+                    ? "📋 Ocultar Lista"
+                    : "📋 Ver Lista de Gastos"}
+                </span>
+                <span className="toggle-icono">
+                  {mostrarTablaGastos ? "▲" : "▼"}
+                </span>
+              </button>
+
+              {mostrarTablaGastos && (
+                <div className="gastos-tabla-container">
+                  <table className="gastos-tabla">
+                    <thead>
+                      <tr>
+                        <th>Producto</th>
+                        <th>Cantidad</th>
+                        <th>Costo</th>
+                        <th>Fecha</th>
+                        <th className="col-editar">Editar</th>
+                        <th className="col-eliminar">Eliminar</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="gastos-footer">
-                <div className="gastos-total-final">
-                  <span>Total Gastado:</span>
-                  <strong>
-                    {formatearDinero(
-                      listaGastos.reduce(
-                        (sum, g) => sum + (g.costoTotal || 0),
-                        0,
-                      ),
-                    )}
-                  </strong>
+                    </thead>
+                    <tbody>
+                      {listaGastos.map((gasto, index) => (
+                        <tr key={index} className="gasto-fila">
+                          <td className="gasto-producto">
+                            <span className="gasto-nombre">{gasto.nombre}</span>
+                            <span className="gasto-unidad">
+                              {gasto.unidadDeMedida}
+                            </span>
+                          </td>
+                          <td className="gasto-cantidad">
+                            {gasto.cantidadComprada} {gasto.unidadDeMedida}
+                          </td>
+                          <td className="gasto-costo">
+                            {formatearDinero(gasto.costoTotal)}
+                          </td>
+                          <td className="gasto-fecha">
+                            {gasto.fechaFormateada}
+                          </td>
+                          <td className="gasto-editar">
+                            <button
+                              className="btn-editar-gasto"
+                              onClick={() => abrirModalEdicion(gasto, index)}
+                              title="Editar gasto"
+                            >
+                              ✏️
+                            </button>
+                          </td>
+                          <td className="gasto-eliminar">
+                            <button
+                              className="btn-eliminar-gasto"
+                              onClick={() => eliminarGasto(index)}
+                              title="Eliminar gasto"
+                            >
+                              ✕
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-              </div>
+              )}
             </div>
           )}
         </section>
@@ -904,6 +1026,140 @@ const Detallesdecompras = ({ usurio }) => {
                   onClick={confirmarCompra}
                 >
                   ✓ Confirmar Compra
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Edición de Gasto */}
+      {modalEdicionAbierto && (
+        <div className="modal-overlay-nuevo" onClick={cerrarModalEdicion}>
+          <div
+            className="modal-compra-nuevo"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              className="modal-header-nuevo"
+              style={{
+                background: "linear-gradient(135deg, #5f02b6 0%, #8b3fd9 100%)",
+              }}
+            >
+              <h2>✏️ Editar Gasto</h2>
+              <button className="modal-cerrar" onClick={cerrarModalEdicion}>
+                ×
+              </button>
+            </div>
+
+            <div className="modal-producto-info">
+              <span className="modal-producto-nombre">
+                {gastoEditando?.nombre}
+              </span>
+              <span
+                className="modal-urgencia-badge"
+                style={{ backgroundColor: "#5f02b6" }}
+              >
+                {gastoEditando?.fechaFormateada}
+              </span>
+            </div>
+
+            <div className="modal-form-nuevo">
+              <div className="form-grupo">
+                <label>
+                  <span className="label-icono">📦</span>
+                  Nombre del Producto
+                </label>
+                <input
+                  type="text"
+                  value={datosEdicion.nombre}
+                  onChange={(e) =>
+                    setDatosEdicion({
+                      ...datosEdicion,
+                      nombre: e.target.value,
+                    })
+                  }
+                  placeholder="Nombre del producto"
+                />
+              </div>
+
+              <div className="form-grupo">
+                <label>
+                  <span className="label-icono">🔢</span>
+                  Cantidad Comprada
+                </label>
+                <div className="input-con-unidad">
+                  <input
+                    type="number"
+                    value={datosEdicion.cantidadComprada}
+                    onChange={(e) =>
+                      setDatosEdicion({
+                        ...datosEdicion,
+                        cantidadComprada: e.target.value,
+                      })
+                    }
+                    placeholder="0"
+                  />
+                  <span className="unidad">{datosEdicion.unidadDeMedida}</span>
+                </div>
+              </div>
+
+              <div className="form-grupo">
+                <label>
+                  <span className="label-icono">💵</span>
+                  Costo Total
+                </label>
+                <div className="input-con-unidad">
+                  <span className="signo-peso">$</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={datosEdicion.costoTotal}
+                    onChange={(e) =>
+                      setDatosEdicion({
+                        ...datosEdicion,
+                        costoTotal: e.target.value,
+                      })
+                    }
+                    placeholder="0.00"
+                  />
+                </div>
+              </div>
+
+              <div className="form-grupo">
+                <label>
+                  <span className="label-icono">📏</span>
+                  Unidad de Medida
+                </label>
+                <input
+                  type="text"
+                  value={datosEdicion.unidadDeMedida}
+                  onChange={(e) =>
+                    setDatosEdicion({
+                      ...datosEdicion,
+                      unidadDeMedida: e.target.value,
+                    })
+                  }
+                  placeholder="g, ml, uni, etc."
+                />
+              </div>
+
+              <div className="modal-acciones-nuevo">
+                <button
+                  className="btn-cancelar-nuevo"
+                  onClick={cerrarModalEdicion}
+                >
+                  Cancelar
+                </button>
+                <button
+                  className="btn-confirmar-nuevo"
+                  onClick={guardarEdicionGasto}
+                  style={{
+                    background:
+                      "linear-gradient(135deg, #5f02b6 0%, #8b3fd9 100%)",
+                  }}
+                >
+                  ✓ Guardar Cambios
                 </button>
               </div>
             </div>
