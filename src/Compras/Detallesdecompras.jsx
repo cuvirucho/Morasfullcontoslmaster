@@ -21,6 +21,7 @@ const Detallesdecompras = ({ usurio }) => {
   const [productosComprados, setProductosComprados] = useState(new Set());
   const [vistaActiva, setVistaActiva] = useState("compras"); // "compras" o "gastos"
   const [mostrarTablaGastos, setMostrarTablaGastos] = useState(false);
+  const [gastosFiltradosTabla, setGastosFiltradosTabla] = useState([]);
   const [modalEdicionAbierto, setModalEdicionAbierto] = useState(false);
   const [gastoEditando, setGastoEditando] = useState(null);
   const [datosEdicion, setDatosEdicion] = useState({
@@ -36,6 +37,12 @@ const Detallesdecompras = ({ usurio }) => {
   });
 
   const { user } = useAuth();
+
+  useEffect(() => {
+    setGastosFiltradosTabla(
+      listaGastos.map((gasto, indexOriginal) => ({ gasto, indexOriginal })),
+    );
+  }, [listaGastos]);
 
   // Cargar datos de bodega desde localStorage
   useEffect(() => {
@@ -830,7 +837,10 @@ const Detallesdecompras = ({ usurio }) => {
             </div>
           ) : (
             <div className="gastos-lista-card">
-              <Estadisticascompar gastos={listaGastos} />
+              <Estadisticascompar
+                gastos={listaGastos}
+                onGastosFiltradosChange={setGastosFiltradosTabla}
+              />
 
               {/* Botón para mostrar/ocultar tabla */}
               <button
@@ -861,8 +871,11 @@ const Detallesdecompras = ({ usurio }) => {
                       </tr>
                     </thead>
                     <tbody>
-                      {listaGastos.map((gasto, index) => (
-                        <tr key={index} className="gasto-fila">
+                      {gastosFiltradosTabla.map(({ gasto, indexOriginal }) => (
+                        <tr
+                          key={gasto.id || `${gasto.nombre}-${indexOriginal}`}
+                          className="gasto-fila"
+                        >
                           <td className="gasto-producto">
                             <span className="gasto-nombre">{gasto.nombre}</span>
                             <span className="gasto-unidad">
@@ -881,7 +894,9 @@ const Detallesdecompras = ({ usurio }) => {
                           <td className="gasto-editar">
                             <button
                               className="btn-editar-gasto"
-                              onClick={() => abrirModalEdicion(gasto, index)}
+                              onClick={() =>
+                                abrirModalEdicion(gasto, indexOriginal)
+                              }
                               title="Editar gasto"
                             >
                               ✏️
@@ -890,7 +905,7 @@ const Detallesdecompras = ({ usurio }) => {
                           <td className="gasto-eliminar">
                             <button
                               className="btn-eliminar-gasto"
-                              onClick={() => eliminarGasto(index)}
+                              onClick={() => eliminarGasto(indexOriginal)}
                               title="Eliminar gasto"
                             >
                               ✕

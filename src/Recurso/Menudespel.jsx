@@ -53,6 +53,15 @@ function DropdownMenu({ onLogout }) {
               Bodega
             </Link>
           </li>
+          <li>
+            <Link
+              className="goto"
+              to="/Controlodega"
+              onClick={() => setAbierto(false)}
+            >
+              Control diario bodega
+            </Link>
+          </li>
 
           <li>
             <Link

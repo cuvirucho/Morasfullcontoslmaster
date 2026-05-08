@@ -5,7 +5,10 @@ import Producosdebodega from "./Producosdebodega";
 import Prodcutoenamrillo from "./Prodcutoenamrillo";
 import Sercadeadios from "./Sercadeadios";
 import Foder2 from "../Recurso/Foder2";
+import { useNavigate } from "react-router-dom";
 const Bodegahome = () => {
+  const navigate = useNavigate();
+
   const [datosUsuario, setDatosUsuario] = useState(() => {
     return JSON.parse(localStorage.getItem("bodegausuario")) || [];
   });
@@ -42,8 +45,6 @@ const Bodegahome = () => {
               <button className="botonagregar" onClick={nuebroProducto}>
                 {nueporcuto ? "Cancelar" : "Agregar Producto"}
               </button>
-
-              <button className="botonagregar">Control diario bodega</button>
             </div>
 
             {nueporcuto ? <AgregarProducto /> : null}

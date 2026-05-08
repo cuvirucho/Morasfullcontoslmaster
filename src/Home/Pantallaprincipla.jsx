@@ -57,13 +57,6 @@ const Pantallaprincipla = () => {
         collection(db, "usuarios", user.email, "orders"),
         setVentas,
       );
-
-      // 🔹 Subcolección "Compras"
-      await obtenerDocConCache(
-        "comprasusuario",
-        collection(db, "usuarios", user.email, "Compras"),
-        setCompras,
-      );
     };
 
     obtenerDatos();

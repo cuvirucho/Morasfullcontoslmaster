@@ -1,29 +1,29 @@
-import React, { useState, useEffect } from 'react';
-import { useAuth } from '../AuthContext';
-import { doc, setDoc } from 'firebase/firestore';
-import { db } from '../Firebase';
+import React, { useState, useEffect } from "react";
+import { useAuth } from "../AuthContext";
+import { doc, setDoc } from "firebase/firestore";
+import { db } from "../Firebase";
 import { QRCodeCanvas } from "qrcode.react";
 
-const AgregarProducto = ({ onClose , nombre } ) => {
+const AgregarProducto = ({ onClose, nombre }) => {
   const { user } = useAuth(); // Obtenemos el usuario autenticado
 
   // 🔹 Estado del formulario
   const [formData, setFormData] = useState({
-    Nombre: nombre || '',
-    unidadDeMedida: '',
-    cantidadExistente: '',
-    cantidadCritica: '',
-    cantidadMaxima: '',
-    cantidadPorPaquete: '',
-    precioPorPaquete: '',
-    costounitario: '',
-    cantidadMinima: '',
-    codigoUnico: '', // ← generado automáticamente
-     fechaCaducidad: '', // ← nuevo campo
+    Nombre: nombre || "",
+    unidadDeMedida: "",
+    cantidadExistente: "",
+    cantidadCritica: "",
+    cantidadMaxima: "",
+    cantidadPorPaquete: "",
+    precioPorPaquete: "",
+    costounitario: "",
+    cantidadMinima: "",
+    codigoUnico: "", // ← generado automáticamente
+    fechaCaducidad: "", // ← nuevo campo
   });
 
   // ✅ NUEVO ESTADO: Almacena el valor que se va a mostrar en el QR
-  const [codigoParaQR, setCodigoParaQR] = useState('');
+  const [codigoParaQR, setCodigoParaQR] = useState("");
 
   // 🔸 Manejo de inputs
   const handleChange = (e) => {
@@ -35,14 +35,18 @@ const AgregarProducto = ({ onClose , nombre } ) => {
 
     // Calcula automáticamente el costo unitario si cambia el precio o cantidad
     if (name === "precioPorPaquete" || name === "cantidadPorPaquete") {
-      const precio = parseFloat(name === "precioPorPaquete" ? value : newFormData.precioPorPaquete);
-      const cantidad = parseFloat(name === "cantidadPorPaquete" ? value : newFormData.cantidadPorPaquete);
+      const precio = parseFloat(
+        name === "precioPorPaquete" ? value : newFormData.precioPorPaquete,
+      );
+      const cantidad = parseFloat(
+        name === "cantidadPorPaquete" ? value : newFormData.cantidadPorPaquete,
+      );
 
       if (!isNaN(precio) && !isNaN(cantidad) && cantidad !== 0) {
         const costoUnitario = (precio / cantidad).toFixed(2);
-        newFormData.costounitario = costoUnitario <= 0.00 ? 0.01 : costoUnitario;
+        newFormData.costounitario = costoUnitario <= 0.0 ? 0.01 : costoUnitario;
       } else {
-        newFormData.costounitario = '';
+        newFormData.costounitario = "";
       }
     }
 
@@ -51,8 +55,9 @@ const AgregarProducto = ({ onClose , nombre } ) => {
 
   // 🔹 Guardado en LocalStorage
   const guardarEnLocalStorage = (productoId, datosProducto) => {
-    const dataExistente = JSON.parse(localStorage.getItem("bodegausuario")) || [];
-    let bodega = dataExistente.find(obj => obj.id === "ProductosDeComida");
+    const dataExistente =
+      JSON.parse(localStorage.getItem("bodegausuario")) || [];
+    let bodega = dataExistente.find((obj) => obj.id === "ProductosDeComida");
     if (!bodega) {
       bodega = { id: "ProductosDeComida" };
       dataExistente.push(bodega);
@@ -82,7 +87,11 @@ const AgregarProducto = ({ onClose , nombre } ) => {
 
     // Validación de campos vacíos
     for (let key in formData) {
-      if (key !== "codigoUnico" && !formData[key] && key !== "cantidadCritica" ) {
+      if (
+        key !== "codigoUnico" &&
+        !formData[key] &&
+        key !== "cantidadCritica"
+      ) {
         alert(`El campo ${key} es obligatorio.`);
         return;
       }
@@ -94,7 +103,7 @@ const AgregarProducto = ({ onClose , nombre } ) => {
 
     const datosProducto = {
       codigoUnico,
-      cantidadCritica:formData.cantidadMinima/2,
+      cantidadCritica: formData.cantidadMinima / 2,
       cantidadExistente: formData.cantidadExistente,
       cantidadMaxima: formData.cantidadMaxima,
       cantidadPorPaquete: formData.cantidadPorPaquete,
@@ -103,14 +112,24 @@ const AgregarProducto = ({ onClose , nombre } ) => {
       Nombre: formData.Nombre,
       cantidadMinima: formData.cantidadMinima,
       unidadDeMedida: formData.unidadDeMedida,
-    fechaCaducidad: formData.fechaCaducidad, 
+      fechaCaducidad: formData.fechaCaducidad,
     };
 
     try {
-      const productoDocRef = doc(db, "usuarios", user.email, "Bodega", "ProductosDeComida");
-      await setDoc(productoDocRef, {
-        [nombreProducto]: datosProducto
-      }, { merge: true });
+      const productoDocRef = doc(
+        db,
+        "usuarios",
+        user.email,
+        "Bodega",
+        "ProductosDeComida",
+      );
+      await setDoc(
+        productoDocRef,
+        {
+          [nombreProducto]: datosProducto,
+        },
+        { merge: true },
+      );
 
       guardarEnLocalStorage(nombreProducto, datosProducto);
       alert(`Producto agregado correctamente con código único: ${codigoUnico}`);
@@ -120,21 +139,20 @@ const AgregarProducto = ({ onClose , nombre } ) => {
 
       // Limpiar formulario, pero mantener el código generado
       setFormData({
-        Nombre: '',
-        unidadDeMedida: '',
-        cantidadExistente: '',
-        cantidadCritica: '',
-        cantidadMaxima: '',
-        cantidadPorPaquete: '',
-        precioPorPaquete: '',
-        costounitario: '',
-        cantidadMinima: '',
-        fechaCaducidad: '',
+        Nombre: "",
+        unidadDeMedida: "",
+        cantidadExistente: "",
+        cantidadCritica: "",
+        cantidadMaxima: "",
+        cantidadPorPaquete: "",
+        precioPorPaquete: "",
+        costounitario: "",
+        cantidadMinima: "",
+        fechaCaducidad: "",
         codigoUnico: "", // para mostrarlo si se quiere
       });
 
       // NO llamar descargarQR aquí, se hará en useEffect
-
     } catch (error) {
       console.error("Error al agregar producto: ", error);
       alert("Hubo un error al guardar el producto.");
@@ -146,7 +164,7 @@ const AgregarProducto = ({ onClose , nombre } ) => {
     if (codigoParaQR) {
       const timer = setTimeout(() => {
         descargarQR(codigoParaQR);
-          window.location.reload();
+        window.location.reload();
       }, 300); // espera 300 ms para que el QRCanvas se pinte bien
 
       return () => clearTimeout(timer);
@@ -158,14 +176,26 @@ const AgregarProducto = ({ onClose , nombre } ) => {
     <form className="formulario-producto" onSubmit={handleSubmit}>
       <h2>Agregar Producto</h2>
 
-      <label>Nombre del Producto:
-        <input    type="text" name="Nombre" value={formData.Nombre} onChange={handleChange} required />
+      <label>
+        Nombre del Producto:
+        <input
+          type="text"
+          name="Nombre"
+          value={formData.Nombre}
+          onChange={handleChange}
+          required
+        />
       </label>
 
-      <label>Unidad de Medida:
-        <select 
-          className='selectnuevopruci'
-          name="unidadDeMedida" value={formData.unidadDeMedida} onChange={handleChange} required>
+      <label>
+        Unidad de Medida:
+        <select
+          className="selectnuevopruci"
+          name="unidadDeMedida"
+          value={formData.unidadDeMedida}
+          onChange={handleChange}
+          required
+        >
           <option value="">Selecciona una opción</option>
           <option value="g">Gramos (g)</option>
           <option value="ml">Mililitros (ml)</option>
@@ -173,44 +203,85 @@ const AgregarProducto = ({ onClose , nombre } ) => {
         </select>
       </label>
 
-      <label>Cantidad Existente:
-        <input type="number" name="cantidadExistente" value={formData.cantidadExistente} onChange={handleChange} required />
+      <label>
+        Cantidad Existente:
+        <input
+          type="number"
+          name="cantidadExistente"
+          value={formData.cantidadExistente}
+          onChange={handleChange}
+          required
+        />
       </label>
 
-      <label>Cantidad Máxima:
-        <input type="number" name="cantidadMaxima" value={formData.cantidadMaxima} onChange={handleChange} required />
+      <label>
+        Cantidad Máxima:
+        <input
+          type="number"
+          name="cantidadMaxima"
+          value={formData.cantidadMaxima}
+          onChange={handleChange}
+          required
+        />
       </label>
 
-      <label>Cantidad Mínima:
-        <input type="number" name="cantidadMinima" value={formData.cantidadMinima} onChange={handleChange} required />
+      <label>
+        Cantidad Mínima:
+        <input
+          type="number"
+          name="cantidadMinima"
+          value={formData.cantidadMinima}
+          onChange={handleChange}
+          required
+        />
       </label>
 
-
-<label>Fecha de Caducidad:
-  <input type="date" name="fechaCaducidad" value={formData.fechaCaducidad} onChange={handleChange} required />
-</label>
-
-
-
-      <label>Cantidad por Paquete:
-        <input type="number" name="cantidadPorPaquete" value={formData.cantidadPorPaquete} onChange={handleChange} required />
+      <label>
+        Fecha de Caducidad:
+        <input
+          type="date"
+          name="fechaCaducidad"
+          value={formData.fechaCaducidad}
+          onChange={handleChange}
+        />
       </label>
 
-      <label>Costo por Paquete:
-        <input type="number" step="0.01" name="precioPorPaquete" value={formData.precioPorPaquete} onChange={handleChange} required />
+      <label>
+        Cantidad por Paquete:
+        <input
+          type="number"
+          name="cantidadPorPaquete"
+          value={formData.cantidadPorPaquete}
+          onChange={handleChange}
+          required
+        />
       </label>
 
-      <label>Costo Unitario:
-        <input type="number" name="costounitario" value={formData.costounitario} readOnly />
+      <label>
+        Costo por Paquete:
+        <input
+          type="number"
+          step="0.01"
+          name="precioPorPaquete"
+          value={formData.precioPorPaquete}
+          onChange={handleChange}
+          required
+        />
+      </label>
+
+      <label>
+        Costo Unitario:
+        <input
+          type="number"
+          name="costounitario"
+          value={formData.costounitario}
+          readOnly
+        />
       </label>
 
       <button type="submit">Agregar Producto</button>
 
-
-
- {onClose && (
-        <button onClick={onClose}>Cancelar</button>
-      )}
+      {onClose && <button onClick={onClose}>Cancelar</button>}
       {/* Código QR oculto */}
       <QRCodeCanvas
         id="qr-canvas"

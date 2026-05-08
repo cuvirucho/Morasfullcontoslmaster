@@ -11,8 +11,6 @@ import {
   XAxis,
   YAxis,
   CartesianGrid,
-  LineChart,
-  Line,
   Area,
   AreaChart,
 } from "recharts";
@@ -39,6 +37,72 @@ const COLORES = [
 
 const generarColor = (index) => COLORES[index % COLORES.length];
 
+const parsearFechaDiaMesAnio = (valor) => {
+  if (typeof valor !== "string") return null;
+
+  const match = valor.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if (!match) return null;
+
+  const dia = Number(match[1]);
+  const mes = Number(match[2]);
+  let anio = Number(match[3]);
+
+  if (anio < 100) anio += 2000;
+
+  const fecha = new Date(anio, mes - 1, dia);
+  return Number.isNaN(fecha.getTime()) ? null : fecha;
+};
+
+const convertirAInputFecha = (fecha) => {
+  const anio = fecha.getFullYear();
+  const mes = String(fecha.getMonth() + 1).padStart(2, "0");
+  const dia = String(fecha.getDate()).padStart(2, "0");
+  return `${anio}-${mes}-${dia}`;
+};
+
+const extraerFechaDeGasto = (gasto) => {
+  if (!gasto) return null;
+
+  const { fecha, fechaFormateada } = gasto;
+
+  if (fecha instanceof Date && !Number.isNaN(fecha.getTime())) {
+    return fecha;
+  }
+
+  if (typeof fecha === "number") {
+    const fechaDesdeNumero = new Date(fecha);
+    if (!Number.isNaN(fechaDesdeNumero.getTime())) return fechaDesdeNumero;
+  }
+
+  if (typeof fecha === "string") {
+    const fechaDesdeString = new Date(fecha);
+    if (!Number.isNaN(fechaDesdeString.getTime())) return fechaDesdeString;
+
+    const fechaLocal = parsearFechaDiaMesAnio(fecha);
+    if (fechaLocal) return fechaLocal;
+  }
+
+  if (fecha && typeof fecha === "object") {
+    if (typeof fecha.toDate === "function") {
+      const fechaConvertida = fecha.toDate();
+      if (
+        fechaConvertida instanceof Date &&
+        !Number.isNaN(fechaConvertida.getTime())
+      ) {
+        return fechaConvertida;
+      }
+    }
+
+    if (typeof fecha.seconds === "number") {
+      const fechaDesdeSegundos = new Date(fecha.seconds * 1000);
+      if (!Number.isNaN(fechaDesdeSegundos.getTime()))
+        return fechaDesdeSegundos;
+    }
+  }
+
+  return parsearFechaDiaMesAnio(fechaFormateada);
+};
+
 // Hook para detectar móvil
 const useEsMobil = () => {
   const [esMobil, setEsMobil] = useState(window.innerWidth < 768);
@@ -52,23 +116,157 @@ const useEsMobil = () => {
   return esMobil;
 };
 
-const Estadisticascompar = ({ gastos }) => {
+const Estadisticascompar = ({ gastos, onGastosFiltradosChange }) => {
   const [vistaActiva, setVistaActiva] = useState("resumen");
+  const [tipoFiltroFecha, setTipoFiltroFecha] = useState("todos");
+  const [fechaDia, setFechaDia] = useState("");
+  const [mesSeleccionado, setMesSeleccionado] = useState("");
+  const [fechaInicio, setFechaInicio] = useState("");
+  const [fechaFin, setFechaFin] = useState("");
   const esMobil = useEsMobil();
+
+  const gastosConFecha = useMemo(
+    () =>
+      (gastos || []).map((g, index) => ({
+        ...g,
+        _indexOriginal: index,
+        _fechaObj: extraerFechaDeGasto(g),
+      })),
+    [gastos],
+  );
+
+  useEffect(() => {
+    if (!gastosConFecha.length) return;
+
+    const fechasValidas = gastosConFecha
+      .map((g) => g._fechaObj)
+      .filter(Boolean)
+      .sort((a, b) => a - b);
+
+    if (!fechasValidas.length) return;
+
+    const primeraFecha = convertirAInputFecha(fechasValidas[0]);
+    const ultimaFecha = convertirAInputFecha(
+      fechasValidas[fechasValidas.length - 1],
+    );
+
+    if (!fechaDia) setFechaDia(primeraFecha);
+    if (!mesSeleccionado) setMesSeleccionado(primeraFecha.slice(0, 7));
+    if (!fechaInicio) setFechaInicio(primeraFecha);
+    if (!fechaFin) setFechaFin(ultimaFecha);
+  }, [gastosConFecha, fechaDia, mesSeleccionado, fechaInicio, fechaFin]);
+
+  const gastosFiltrados = useMemo(() => {
+    if (tipoFiltroFecha === "todos") return gastosConFecha;
+
+    if (tipoFiltroFecha === "dia") {
+      if (!fechaDia) return gastosConFecha;
+      return gastosConFecha.filter(
+        (g) => g._fechaObj && convertirAInputFecha(g._fechaObj) === fechaDia,
+      );
+    }
+
+    if (tipoFiltroFecha === "mes") {
+      if (!mesSeleccionado) return gastosConFecha;
+      return gastosConFecha.filter(
+        (g) =>
+          g._fechaObj &&
+          convertirAInputFecha(g._fechaObj).startsWith(mesSeleccionado),
+      );
+    }
+
+    if (tipoFiltroFecha === "personalizado") {
+      if (!fechaInicio && !fechaFin) return gastosConFecha;
+
+      const fechaInicioObj = fechaInicio
+        ? new Date(`${fechaInicio}T00:00:00`)
+        : null;
+      const fechaFinObj = fechaFin ? new Date(`${fechaFin}T23:59:59`) : null;
+
+      return gastosConFecha.filter((g) => {
+        if (!g._fechaObj) return false;
+
+        if (fechaInicioObj && g._fechaObj < fechaInicioObj) return false;
+        if (fechaFinObj && g._fechaObj > fechaFinObj) return false;
+
+        return true;
+      });
+    }
+
+    return gastosConFecha;
+  }, [
+    gastosConFecha,
+    tipoFiltroFecha,
+    fechaDia,
+    mesSeleccionado,
+    fechaInicio,
+    fechaFin,
+  ]);
+
+  useEffect(() => {
+    if (typeof onGastosFiltradosChange !== "function") return;
+
+    const gastosLimpios = gastosFiltrados.map((g) => ({
+      gasto: {
+        ...g,
+      },
+      indexOriginal: g._indexOriginal,
+    }));
+
+    gastosLimpios.forEach((item) => {
+      delete item.gasto._fechaObj;
+      delete item.gasto._indexOriginal;
+    });
+
+    onGastosFiltradosChange(gastosLimpios);
+  }, [gastosFiltrados, onGastosFiltradosChange]);
+
+  const descripcionFiltro = useMemo(() => {
+    if (tipoFiltroFecha === "todos") return "sin filtro de fecha";
+    if (tipoFiltroFecha === "dia") {
+      return fechaDia ? `del día ${fechaDia}` : "por día";
+    }
+    if (tipoFiltroFecha === "mes") {
+      return mesSeleccionado ? `del mes ${mesSeleccionado}` : "por mes";
+    }
+
+    if (fechaInicio && fechaFin)
+      return `desde ${fechaInicio} hasta ${fechaFin}`;
+    if (fechaInicio) return `desde ${fechaInicio}`;
+    if (fechaFin) return `hasta ${fechaFin}`;
+    return "rango personalizado";
+  }, [tipoFiltroFecha, fechaDia, mesSeleccionado, fechaInicio, fechaFin]);
+
+  const limpiarFiltrosFecha = () => {
+    setTipoFiltroFecha("todos");
+    setFechaDia("");
+    setMesSeleccionado("");
+    setFechaInicio("");
+    setFechaFin("");
+  };
+
+  if (!gastos || gastos.length === 0) {
+    return (
+      <div className="estadisticas-vacio">
+        <span className="icono-vacio">📊</span>
+        <p>No hay datos de gastos disponibles</p>
+      </div>
+    );
+  }
 
   // Procesar datos para estadísticas
   const estadisticas = useMemo(() => {
-    if (!gastos || gastos.length === 0) return null;
+    if (!gastosFiltrados || gastosFiltrados.length === 0) return null;
 
     // Total gastado
-    const totalGastado = gastos.reduce(
+    const totalGastado = gastosFiltrados.reduce(
       (sum, g) => sum + (g.costoTotal || 0),
       0,
     );
 
     // Agrupar por ingrediente
     const porIngrediente = {};
-    gastos.forEach((g) => {
+    gastosFiltrados.forEach((g) => {
       const nombre = g.nombre || "Sin nombre";
       if (!porIngrediente[nombre]) {
         porIngrediente[nombre] = {
@@ -103,20 +301,27 @@ const Estadisticascompar = ({ gastos }) => {
 
     // Agrupar por fecha
     const porFecha = {};
-    gastos.forEach((g) => {
-      const fecha = g.fechaFormateada || "Sin fecha";
+    gastosFiltrados.forEach((g) => {
+      const fecha =
+        g.fechaFormateada ||
+        (g._fechaObj ? convertirAInputFecha(g._fechaObj) : "Sin fecha");
       if (!porFecha[fecha]) {
-        porFecha[fecha] = { fecha, total: 0, compras: 0 };
+        porFecha[fecha] = {
+          fecha,
+          total: 0,
+          compras: 0,
+          timestamp: g._fechaObj
+            ? g._fechaObj.getTime()
+            : Number.MAX_SAFE_INTEGER,
+        };
       }
       porFecha[fecha].total += g.costoTotal || 0;
       porFecha[fecha].compras += 1;
     });
 
-    const tendenciaDiaria = Object.values(porFecha).sort((a, b) => {
-      const [diaA, mesA, anioA] = a.fecha.split("/").map(Number);
-      const [diaB, mesB, anioB] = b.fecha.split("/").map(Number);
-      return new Date(anioA, mesA - 1, diaA) - new Date(anioB, mesB - 1, diaB);
-    });
+    const tendenciaDiaria = Object.values(porFecha)
+      .sort((a, b) => a.timestamp - b.timestamp)
+      .map(({ timestamp, ...resto }) => resto);
 
     // Calcular proyecciones
     const diasConDatos = tendenciaDiaria.length;
@@ -136,9 +341,9 @@ const Estadisticascompar = ({ gastos }) => {
 
     return {
       totalGastado,
-      totalCompras: gastos.length,
+      totalCompras: gastosFiltrados.length,
       ingredientesUnicos: ingredientesArray.length,
-      promedioCompra: totalGastado / gastos.length,
+      promedioCompra: totalGastado / gastosFiltrados.length,
       topPorGasto: topPorGasto.slice(0, 10),
       topPorCompras: topPorCompras.slice(0, 10),
       todosIngredientes: topPorGasto,
@@ -148,16 +353,7 @@ const Estadisticascompar = ({ gastos }) => {
       proyeccionMensual,
       costoPorUnidad,
     };
-  }, [gastos]);
-
-  if (!estadisticas) {
-    return (
-      <div className="estadisticas-vacio">
-        <span className="icono-vacio">📊</span>
-        <p>No hay datos de gastos disponibles</p>
-      </div>
-    );
-  }
+  }, [gastosFiltrados]);
 
   const renderResumen = () => (
     <div className="resumen-grid">
@@ -655,6 +851,92 @@ const Estadisticascompar = ({ gastos }) => {
         </p>
       </header>
 
+      <section className="filtros-fecha-card">
+        <div className="filtros-fecha-header">
+          <h3>🗓️ Filtro por fecha</h3>
+          <button className="filtro-limpiar-btn" onClick={limpiarFiltrosFecha}>
+            Limpiar
+          </button>
+        </div>
+
+        <div className="filtros-tipo-grid">
+          <button
+            className={`filtro-tipo-btn ${tipoFiltroFecha === "todos" ? "activo" : ""}`}
+            onClick={() => setTipoFiltroFecha("todos")}
+          >
+            Todo
+          </button>
+          <button
+            className={`filtro-tipo-btn ${tipoFiltroFecha === "dia" ? "activo" : ""}`}
+            onClick={() => setTipoFiltroFecha("dia")}
+          >
+            Día
+          </button>
+          <button
+            className={`filtro-tipo-btn ${tipoFiltroFecha === "mes" ? "activo" : ""}`}
+            onClick={() => setTipoFiltroFecha("mes")}
+          >
+            Mes
+          </button>
+          <button
+            className={`filtro-tipo-btn ${tipoFiltroFecha === "personalizado" ? "activo" : ""}`}
+            onClick={() => setTipoFiltroFecha("personalizado")}
+          >
+            Personalizado
+          </button>
+        </div>
+
+        <div className="filtros-inputs">
+          {tipoFiltroFecha === "dia" && (
+            <label className="filtro-campo">
+              Fecha
+              <input
+                type="date"
+                value={fechaDia}
+                onChange={(e) => setFechaDia(e.target.value)}
+              />
+            </label>
+          )}
+
+          {tipoFiltroFecha === "mes" && (
+            <label className="filtro-campo">
+              Mes
+              <input
+                type="month"
+                value={mesSeleccionado}
+                onChange={(e) => setMesSeleccionado(e.target.value)}
+              />
+            </label>
+          )}
+
+          {tipoFiltroFecha === "personalizado" && (
+            <>
+              <label className="filtro-campo">
+                Desde
+                <input
+                  type="date"
+                  value={fechaInicio}
+                  onChange={(e) => setFechaInicio(e.target.value)}
+                />
+              </label>
+              <label className="filtro-campo">
+                Hasta
+                <input
+                  type="date"
+                  value={fechaFin}
+                  onChange={(e) => setFechaFin(e.target.value)}
+                />
+              </label>
+            </>
+          )}
+        </div>
+
+        <p className="filtro-resumen">
+          Mostrando {gastosFiltrados.length} de {gastos.length} compras (
+          {descripcionFiltro}).
+        </p>
+      </section>
+
       {/* Navegación por tabs */}
       <nav className="estadisticas-nav">
         <button
@@ -685,10 +967,19 @@ const Estadisticascompar = ({ gastos }) => {
 
       {/* Contenido dinámico */}
       <div className="estadisticas-contenido">
-        {vistaActiva === "resumen" && renderResumen()}
-        {vistaActiva === "ingredientes" && renderTopIngredientes()}
-        {vistaActiva === "tendencias" && renderTendencias()}
-        {vistaActiva === "detalle" && renderDetalleIngredientes()}
+        {estadisticas ? (
+          <>
+            {vistaActiva === "resumen" && renderResumen()}
+            {vistaActiva === "ingredientes" && renderTopIngredientes()}
+            {vistaActiva === "tendencias" && renderTendencias()}
+            {vistaActiva === "detalle" && renderDetalleIngredientes()}
+          </>
+        ) : (
+          <div className="estadisticas-vacio">
+            <span className="icono-vacio">🔎</span>
+            <p>No hay compras para el filtro seleccionado</p>
+          </div>
+        )}
       </div>
     </div>
   );
