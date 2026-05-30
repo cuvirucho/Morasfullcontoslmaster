@@ -19,7 +19,8 @@ const Detallesdecompras = ({ usurio }) => {
   const [modalAbierto, setModalAbierto] = useState(false);
   const [productoSeleccionado, setProductoSeleccionado] = useState(null);
   const [productosComprados, setProductosComprados] = useState(new Set());
-  const [vistaActiva, setVistaActiva] = useState("compras"); // "compras" o "gastos"
+  const [vistaActiva, setVistaActiva] = useState("compras"); // "compras", "gastos" o "semanal"
+  const [comprasSemanal, setComprasSemanal] = useState([]);
   const [mostrarTablaGastos, setMostrarTablaGastos] = useState(false);
   const [gastosFiltradosTabla, setGastosFiltradosTabla] = useState([]);
   const [modalEdicionAbierto, setModalEdicionAbierto] = useState(false);
@@ -43,6 +44,58 @@ const Detallesdecompras = ({ usurio }) => {
       listaGastos.map((gasto, indexOriginal) => ({ gasto, indexOriginal })),
     );
   }, [listaGastos]);
+
+  /*calcular compra semanal */
+  useEffect(() => {
+    const orders = JSON.parse(localStorage.getItem("orders")) || [];
+
+    const ordersValidas = orders.filter(
+      (o) => o.pedido && Array.isArray(o.pedido),
+    );
+
+    const timestamps = ordersValidas
+      .filter((o) => o.createdAt?.seconds)
+      .map((o) => o.createdAt.seconds * 1000);
+
+    const msTotal =
+      timestamps.length > 1
+        ? Math.max(...timestamps) - Math.min(...timestamps)
+        : 7 * 24 * 60 * 60 * 1000;
+
+    const semanas = Math.max(1, msTotal / (7 * 24 * 60 * 60 * 1000));
+
+    const acumulado = {};
+    ordersValidas.forEach((order) => {
+      order.pedido.forEach((item) => {
+        if (!item.ingredientes) return;
+        item.ingredientes.forEach((ing) => {
+          const key = ing.nombre;
+          if (!acumulado[key]) {
+            acumulado[key] = {
+              nombre: ing.nombre,
+              unidad: ing.unidad,
+              totalCantidad: 0,
+              costoUnitario: parseFloat(ing.costounitario) || 0,
+            };
+          }
+          acumulado[key].totalCantidad += parseFloat(ing.cantidad) || 0;
+        });
+      });
+    });
+
+    console.log(acumulado);
+
+    const resultado = Object.values(acumulado)
+      .map((ing) => ({
+        nombre: ing.nombre,
+        unidad: ing.unidad,
+        cantidadSemanal: Math.ceil(ing.totalCantidad / semanas),
+        costoSemanal: (ing.totalCantidad / semanas) * ing.costoUnitario,
+      }))
+      .sort((a, b) => b.cantidadSemanal - a.cantidadSemanal);
+
+    setComprasSemanal(resultado);
+  }, []);
 
   // Cargar datos de bodega desde localStorage
   useEffect(() => {
@@ -567,6 +620,14 @@ const Detallesdecompras = ({ usurio }) => {
           Gastos Realizados
           <span className="tab-badge gastos-badge">{listaGastos.length}</span>
         </button>
+        <button
+          className={`tab-btn ${vistaActiva === "semanal" ? "activo" : ""}`}
+          onClick={() => setVistaActiva("semanal")}
+        >
+          <span className="tab-icono">📊</span>
+          Compras Semanales
+          <span className="tab-badge">{comprasSemanal.length}</span>
+        </button>
       </div>
 
       {/* Panel de Resumen de Presupuesto - Solo en vista compras */}
@@ -917,6 +978,99 @@ const Detallesdecompras = ({ usurio }) => {
                   </table>
                 </div>
               )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Tab Compras Semanales */}
+      {vistaActiva === "semanal" && (
+        <section>
+          {/* Cards resumen */}
+          <section className="presupuesto-panel">
+            <div className="presupuesto-card presupuesto-total">
+              <div className="presupuesto-icono">💵</div>
+              <div className="presupuesto-info">
+                <span className="presupuesto-label">
+                  Total a Gastar / Semana
+                </span>
+                <span className="presupuesto-valor">
+                  {formatearDinero(
+                    comprasSemanal.reduce((acc, i) => acc + i.costoSemanal, 0),
+                  )}
+                </span>
+              </div>
+            </div>
+            <div className="presupuesto-card presupuesto-productos">
+              <div className="presupuesto-icono">🧂</div>
+              <div className="presupuesto-info">
+                <span className="presupuesto-label">
+                  Ingredientes Distintos
+                </span>
+                <span className="presupuesto-valor">
+                  {comprasSemanal.length}
+                </span>
+              </div>
+            </div>
+            <div className="presupuesto-card presupuesto-urgente">
+              <div className="presupuesto-icono">📦</div>
+              <div className="presupuesto-info">
+                <span className="presupuesto-label">Mayor Consumo</span>
+                <span
+                  className="presupuesto-valor"
+                  style={{ fontSize: "1.1rem" }}
+                >
+                  {comprasSemanal[0]?.nombre || "—"}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          {/* Tabla */}
+          {comprasSemanal.length === 0 ? (
+            <p style={{ textAlign: "center", color: "#888", padding: "40px" }}>
+              No hay datos de órdenes para calcular.
+            </p>
+          ) : (
+            <div className="gastos-seccion">
+              <div className="gastos-tabla-container">
+                <table className="gastos-tabla">
+                  <thead>
+                    <tr>
+                      <th style={{ textAlign: "left" }}>Ingrediente</th>
+                      <th style={{ textAlign: "center" }}>Cantidad / Semana</th>
+                      <th style={{ textAlign: "center" }}>Unidad</th>
+                      <th style={{ textAlign: "right" }}>
+                        Costo Est. / Semana
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {comprasSemanal.map((item, i) => (
+                      <tr key={i} className="gasto-fila">
+                        <td>
+                          <div className="gasto-producto">
+                            <span className="gasto-nombre">{item.nombre}</span>
+                          </div>
+                        </td>
+                        <td style={{ textAlign: "center" }}>
+                          <span className="gasto-cantidad">
+                            {item.cantidadSemanal}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: "center" }}>
+                          <span className="gasto-unidad">{item.unidad}</span>
+                        </td>
+                        <td style={{ textAlign: "right" }}>
+                          <span className="gasto-costo">
+                            {formatearDinero(item.costoSemanal)}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </section>
