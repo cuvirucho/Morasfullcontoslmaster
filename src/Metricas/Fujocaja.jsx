@@ -33,12 +33,17 @@ import {
 } from "recharts";
 import { motion, AnimatePresence } from "framer-motion";
 
-const Fujocaja = ({ ventasenlocal = [] }) => {
+const Fujocaja = ({ ventasenlocal = [], asegurarVentasDesde }) => {
   const { user } = useAuth();
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDay, setSelectedDay] = useState(null);
   const [viewMode, setViewMode] = useState("mensual"); // mensual | diario
   const [productosComprados, setProductosComprados] = useState([]);
+
+  // Pedir ventas del mes visible y del anterior (para la comparación)
+  useEffect(() => {
+    asegurarVentasDesde?.(startOfMonth(subMonths(currentMonth, 1)));
+  }, [currentMonth, asegurarVentasDesde]);
 
   // Cargar compras desde localStorage o Firebase
   useEffect(() => {

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   format,
   startOfWeek,
@@ -19,12 +19,19 @@ import {
 } from "recharts";
 import { motion, AnimatePresence } from "framer-motion";
 
-const HistorialVentas = ({ ventasenlocal }) => {
+const HistorialVentas = ({ ventasenlocal, asegurarVentasDesde }) => {
   const [filtroActivo, setFiltroActivo] = useState("todo");
   const [fechaInicio, setFechaInicio] = useState("");
   const [fechaFin, setFechaFin] = useState("");
   const [vistaActiva, setVistaActiva] = useState("tabla");
   const [mostrarTodos, setMostrarTodos] = useState(false);
+
+  // Rango personalizado: pedir las ventas antiguas que falten
+  useEffect(() => {
+    if (filtroActivo === "personalizado" && fechaInicio) {
+      asegurarVentasDesde?.(new Date(fechaInicio + "T00:00:00"));
+    }
+  }, [filtroActivo, fechaInicio, asegurarVentasDesde]);
 
   // Función para convertir timestamp de Firebase
   const obtenerFecha = (timestamp) => {

@@ -8,6 +8,7 @@ import {
   eachWeekOfInterval,
   startOfMonth,
   endOfMonth,
+  parseISO,
 } from "date-fns";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "../Firebase";
@@ -24,7 +25,69 @@ import {
 import { Sparklines, SparklinesLine } from "react-sparklines";
 import { motion } from "framer-motion";
 
-const Ventassemanels = ({ ventasenlocal }) => {
+const diasSemana = ["Lun", "Mar", "Miér", "Jue", "Vier", "Sáb", "Dom"];
+
+// Índice del día con lunes=0 ... domingo=6
+const indiceDia = (fecha) => {
+  const jsDay = fecha.getDay();
+  return jsDay === 0 ? 6 : jsDay - 1;
+};
+
+// Fecha de una compra (string ISO, Timestamp de Firebase o número)
+const obtenerFechaCompra = (c) => {
+  const fechaCompra = c.fechaCompra || c.fecha || c.createdAt;
+  if (!fechaCompra) return null;
+  // parseISO trata "yyyy-MM-dd" como fecha local (new Date la toma como UTC)
+  if (typeof fechaCompra === "string") return parseISO(fechaCompra);
+  if (fechaCompra.seconds) return new Date(fechaCompra.seconds * 1000);
+  return new Date(fechaCompra);
+};
+
+const formatearFecha = (timestamp) =>
+  timestamp?.seconds
+    ? format(new Date(timestamp.seconds * 1000), "yyyy-MM-dd")
+    : "Sin fecha";
+
+const formatearHora = (timestamp) =>
+  timestamp?.seconds
+    ? format(new Date(timestamp.seconds * 1000), "HH:mm")
+    : "--:--";
+
+const inicioSemana = (fecha) => startOfWeek(fecha, { weekStartsOn: 1 });
+const finSemana = (fecha) => endOfWeek(fecha, { weekStartsOn: 1 });
+
+// Agrupa registros de la semana por día: totales, sparklines y datos del gráfico
+const resumirSemana = (registros, obtenerFecha, obtenerTotal, obtenerCantidad) => {
+  const total = { monto: 0, cantidad: 0 };
+  const sparkMonto = Array(7).fill(0);
+  const sparkCantidad = Array(7).fill(0);
+  const grafico = diasSemana.map((dia) => ({
+    dia,
+    total: 0,
+    cantidad: 0,
+    fecha: null,
+  }));
+
+  registros.forEach((r) => {
+    const fecha = obtenerFecha(r);
+    if (!fecha) return;
+    const monto = obtenerTotal(r);
+    const cantidad = obtenerCantidad(r);
+    const i = indiceDia(fecha);
+
+    total.monto += monto;
+    total.cantidad += cantidad;
+    sparkMonto[i] += monto;
+    sparkCantidad[i] += cantidad;
+    grafico[i].total += monto;
+    grafico[i].cantidad += cantidad;
+    grafico[i].fecha = format(fecha, "yyyy-MM-dd");
+  });
+
+  return { total, sparkMonto, sparkCantidad, grafico };
+};
+
+const Ventassemanels = ({ ventasenlocal = [], asegurarVentasDesde }) => {
   const { user } = useAuth();
   const [modalOpen, setModalOpen] = useState(false);
   const [detalleDia, setDetalleDia] = useState([]);
@@ -93,6 +156,11 @@ const Ventassemanels = ({ ventasenlocal }) => {
     cargarCompras();
   }, [user]);
 
+  // Pedir las ventas del mes visible si aún no están cargadas
+  useEffect(() => {
+    asegurarVentasDesde?.(inicioSemana(startOfMonth(currentMonth)));
+  }, [currentMonth, asegurarVentasDesde]);
+
   const cardVariants = {
     hidden: { opacity: 0, y: 20 },
     visible: (i) => ({
@@ -103,9 +171,11 @@ const Ventassemanels = ({ ventasenlocal }) => {
   };
 
   const abrirModal = (fecha) => {
-    const ventasDelDia = ventasenlocal.filter(
-      (v) => formatearFecha(v.createdAt) === fecha,
-    );
+    const ventasDelDia = ventasenlocal
+      .filter((v) => formatearFecha(v.createdAt) === fecha)
+      .sort(
+        (a, b) => (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0),
+      );
 
     // Total y productos del día
     const totalDia = ventasDelDia.reduce(
@@ -136,15 +206,8 @@ const Ventassemanels = ({ ventasenlocal }) => {
   // Abrir modal de compras
   const abrirModalCompras = (fecha) => {
     const comprasDelDia = productosComprados.filter((c) => {
-      const fechaCompra = c.fechaCompra || c.fecha || c.createdAt;
-      if (!fechaCompra) return false;
-      const fechaFormateada =
-        typeof fechaCompra === "string"
-          ? fechaCompra.split("T")[0]
-          : fechaCompra.seconds
-            ? format(new Date(fechaCompra.seconds * 1000), "yyyy-MM-dd")
-            : format(new Date(fechaCompra), "yyyy-MM-dd");
-      return fechaFormateada === fecha;
+      const fechaCompra = obtenerFechaCompra(c);
+      return fechaCompra && format(fechaCompra, "yyyy-MM-dd") === fecha;
     });
 
     const totalDia = comprasDelDia.reduce(
@@ -159,161 +222,52 @@ const Ventassemanels = ({ ventasenlocal }) => {
     setInfoCompraDia({ fecha, totalDia, cantidadProductosDia });
   };
 
-  // --- FORMATEO DE FECHA LOCAL ---
-
-  const formatearFecha = (timestamp) =>
-    timestamp?.seconds
-      ? format(new Date(timestamp.seconds * 1000), "yyyy-MM-dd")
-      : "Sin fecha";
-
-  const inicioSemana = (fecha) => startOfWeek(fecha, { weekStartsOn: 1 });
-  const finSemana = (fecha) => endOfWeek(fecha, { weekStartsOn: 1 });
   const fechaInicio = inicioSemana(selectedWeekStart);
   const fechaFin = finSemana(selectedWeekStart);
 
-  // --- FILTRAR VENTAS POR SEMANA ---
-  const ventasFiltradas = ventasenlocal?.filter((v) => {
-    if (!v.createdAt?.seconds) return false;
-    const fecha = new Date(v.createdAt.seconds * 1000);
-    return fecha >= fechaInicio && fecha <= fechaFin;
-  });
+  // --- VENTAS DE LA SEMANA AGRUPADAS POR DÍA ---
+  const resumenVentas = useMemo(() => {
+    const semana = ventasenlocal.filter((v) => {
+      if (!v.createdAt?.seconds) return false;
+      const fecha = new Date(v.createdAt.seconds * 1000);
+      return fecha >= fechaInicio && fecha <= fechaFin;
+    });
+    return resumirSemana(
+      semana,
+      (v) => new Date(v.createdAt.seconds * 1000),
+      (v) => v.total || v.amount || 0,
+      (v) => v.productos?.length || 1,
+    );
+  }, [ventasenlocal, selectedWeekStart]);
 
-  // --- AGRUPAR VENTAS POR DÍA ---
-  const ventasPorDia = {};
-  let totalSemana = 0;
-  let totalProductos = 0;
-  let sparkVentas = Array(7).fill(0);
-  let sparkProductos = Array(7).fill(0);
-  const diasSemana = ["Lun", "Mar", "Miér", "Jue", "Vier", "Sáb", "Dom"];
+  // --- COMPRAS DE LA SEMANA AGRUPADAS POR DÍA ---
+  const resumenCompras = useMemo(() => {
+    const semana = productosComprados.filter((c) => {
+      const fecha = obtenerFechaCompra(c);
+      return fecha && fecha >= fechaInicio && fecha <= fechaFin;
+    });
+    // Cada item cuenta como 1 producto (ej: Mote, Servilletas = 2 productos)
+    return resumirSemana(
+      semana,
+      obtenerFechaCompra,
+      (c) => c.costoTotal || 0,
+      () => 1,
+    );
+  }, [productosComprados, selectedWeekStart]);
 
-  ventasFiltradas?.forEach((v) => {
-    if (!v.createdAt?.seconds) return;
-
-    const fecha = new Date(v.createdAt.seconds * 1000); // fecha real
-    const total = v.total || v.amount || 0;
-    const cantidad = v.productos?.length || 1;
-
-    // Índice correcto (lunes=0, domingo=6)
-    const jsDay = fecha.getDay();
-    const diaIndice = jsDay === 0 ? 6 : jsDay - 1;
-
-    const fechaStr = format(fecha, "yyyy-MM-dd");
-
-    if (!ventasPorDia[fechaStr])
-      ventasPorDia[fechaStr] = { total: 0, cantidad: 0 };
-    ventasPorDia[fechaStr].total += total;
-    ventasPorDia[fechaStr].cantidad += cantidad;
-
-    totalSemana += total;
-    totalProductos += cantidad;
-
-    sparkVentas[diaIndice] += total;
-    sparkProductos[diaIndice] += cantidad;
-  });
-
+  const totalSemana = resumenVentas.total.monto;
+  const totalProductos = resumenVentas.total.cantidad;
+  const sparkVentas = resumenVentas.sparkMonto;
+  const sparkProductos = resumenVentas.sparkCantidad;
+  const datosGrafico = resumenVentas.grafico;
   const promedioDiario = (totalSemana / 7).toFixed(2);
 
-  // --- FILTRAR COMPRAS POR SEMANA ---
-  const comprasFiltradas = productosComprados?.filter((c) => {
-    const fechaCompra = c.fechaCompra || c.fecha || c.createdAt;
-    if (!fechaCompra) return false;
-    let fecha;
-    if (typeof fechaCompra === "string") {
-      fecha = new Date(fechaCompra);
-    } else if (fechaCompra.seconds) {
-      fecha = new Date(fechaCompra.seconds * 1000);
-    } else {
-      fecha = new Date(fechaCompra);
-    }
-    return fecha >= fechaInicio && fecha <= fechaFin;
-  });
-
-  // --- AGRUPAR COMPRAS POR DÍA ---
-  const comprasPorDia = {};
-  let totalComprasSemana = 0;
-  let totalProductosComprados = 0;
-  let sparkCompras = Array(7).fill(0);
-  let sparkProductosComprados = Array(7).fill(0);
-
-  comprasFiltradas?.forEach((c) => {
-    const fechaCompra = c.fechaCompra || c.fecha || c.createdAt;
-    if (!fechaCompra) return;
-
-    let fecha;
-    if (typeof fechaCompra === "string") {
-      fecha = new Date(fechaCompra);
-    } else if (fechaCompra.seconds) {
-      fecha = new Date(fechaCompra.seconds * 1000);
-    } else {
-      fecha = new Date(fechaCompra);
-    }
-
-    const total = c.costoTotal || 0;
-    // Cada item cuenta como 1 producto (ej: Mote, Servilletas = 2 productos)
-    const cantidad = 1;
-
-    const jsDay = fecha.getDay();
-    const diaIndice = jsDay === 0 ? 6 : jsDay - 1;
-
-    const fechaStr = format(fecha, "yyyy-MM-dd");
-
-    if (!comprasPorDia[fechaStr])
-      comprasPorDia[fechaStr] = { total: 0, cantidad: 0 };
-    comprasPorDia[fechaStr].total += total;
-    comprasPorDia[fechaStr].cantidad += cantidad;
-
-    totalComprasSemana += total;
-    totalProductosComprados += cantidad;
-
-    sparkCompras[diaIndice] += total;
-    sparkProductosComprados[diaIndice] += cantidad;
-  });
-
+  const totalComprasSemana = resumenCompras.total.monto;
+  const totalProductosComprados = resumenCompras.total.cantidad;
+  const sparkCompras = resumenCompras.sparkMonto;
+  const sparkProductosComprados = resumenCompras.sparkCantidad;
+  const datosGraficoCompras = resumenCompras.grafico;
   const promedioDiarioCompras = (totalComprasSemana / 7).toFixed(2);
-
-  // --- DATOS PARA EL GRÁFICO ---
-  const datosGrafico = useMemo(() => {
-    const resumen = diasSemana.map((dia) => ({
-      dia,
-      total: 0,
-      cantidad: 0,
-      fecha: null,
-    }));
-    Object.entries(ventasPorDia).forEach(([fecha, datos]) => {
-      const dateParts = fecha.split("-"); // ['yyyy','MM','dd']
-      const date = new Date(dateParts[0], dateParts[1] - 1, dateParts[2]);
-
-      const jsDay = date.getDay();
-      const diaIndice = jsDay === 0 ? 6 : jsDay - 1;
-
-      resumen[diaIndice].total += datos.total;
-      resumen[diaIndice].cantidad += datos.cantidad;
-      resumen[diaIndice].fecha = fecha;
-    });
-    return resumen;
-  }, [ventasFiltradas]);
-
-  // --- DATOS PARA EL GRÁFICO DE COMPRAS ---
-  const datosGraficoCompras = useMemo(() => {
-    const resumen = diasSemana.map((dia) => ({
-      dia,
-      total: 0,
-      cantidad: 0,
-      fecha: null,
-    }));
-    Object.entries(comprasPorDia).forEach(([fecha, datos]) => {
-      const dateParts = fecha.split("-");
-      const date = new Date(dateParts[0], dateParts[1] - 1, dateParts[2]);
-
-      const jsDay = date.getDay();
-      const diaIndice = jsDay === 0 ? 6 : jsDay - 1;
-
-      resumen[diaIndice].total += datos.total;
-      resumen[diaIndice].cantidad += datos.cantidad;
-      resumen[diaIndice].fecha = fecha;
-    });
-    return resumen;
-  }, [comprasFiltradas]);
 
   // --- TOOLTIP PERSONALIZADO ---
   const CustomTooltip = ({ active, payload, label }) => {
@@ -647,16 +601,23 @@ const Ventassemanels = ({ ventasenlocal }) => {
               <strong>Productos vendidos:</strong>{" "}
               {infoDia.cantidadProductosDia}
             </p>
+            {detalleDia.length > 0 && (
+              <p>
+                <strong>Horario:</strong>{" "}
+                {formatearHora(detalleDia[0].createdAt)} –{" "}
+                {formatearHora(detalleDia[detalleDia.length - 1].createdAt)}
+              </p>
+            )}
             <hr />
             <div className="detalle-ventas">
               {detalleDia.map((venta) => (
                 <div key={venta.id} className="venta-item">
                   <p className="imtmvebdi3">
-                    Creado: {formatearFecha(venta.createdAt)}
+                    <strong>🕒 {formatearHora(venta.createdAt)}</strong>
                   </p>
                   <p className="imtmvebdi3">Mesa: {venta.mesa || "Online"}</p>
                   <p className="imtmvebdi3">
-                    Total: ${venta.total || venta.amount}
+                    Total: ${Number(venta.total || venta.amount || 0).toFixed(2)}
                   </p>
 
                   <div className="venta-detalle">
@@ -664,11 +625,15 @@ const Ventassemanels = ({ ventasenlocal }) => {
                       <strong>Platos vendidos</strong>
                     </p>
                     <ul className="listdevetas">
-                      {venta.pedido?.map((producto) => (
-                        <li className="imtmvebdi" key={producto.id}>
-                          {producto.nombre}{" "}
-                        </li>
-                      )) || <li>No hay datos</li>}
+                      {venta.pedido?.length ? (
+                        venta.pedido.map((producto, idx) => (
+                          <li className="imtmvebdi" key={`${producto.id}-${idx}`}>
+                            {producto.nombre}
+                          </li>
+                        ))
+                      ) : (
+                        <li>No hay datos</li>
+                      )}
                     </ul>
                   </div>
                 </div>
@@ -803,34 +768,5 @@ const navButton = {
   color: "#fff",
   cursor: "pointer",
   fontSize: "1rem",
-};
-const buttonStyle = {
-  padding: "8px 14px",
-  borderRadius: "6px",
-  border: "none",
-  backgroundColor: "#8a2be2",
-  color: "#fff",
-  cursor: "pointer",
-};
-const modalBackdropStyle = {
-  position: "fixed",
-  top: 0,
-  left: 0,
-  right: 0,
-  bottom: 0,
-  backgroundColor: "rgba(0,0,0,0.4)",
-  display: "flex",
-  justifyContent: "center",
-  alignItems: "center",
-  zIndex: 1000,
-};
-const modalContentStyle = {
-  backgroundColor: "#fff",
-  padding: "20px",
-  borderRadius: "12px",
-  width: "450px",
-  maxHeight: "80vh",
-  overflowY: "auto",
-  boxShadow: "0 6px 20px rgba(0,0,0,0.25)",
 };
 export default Ventassemanels;
